@@ -53,6 +53,12 @@ public:
     // The constructor, by which we trivially add n leaf nodes to initialize the DAG
     Treeline(int n): n(n), nextNode(0) { for (NodeID leaf = 0; leaf < n; leaf++) { addNode(1); } }
 
+    // A function to add a node with a specific, forced ID and given size to the DAG
+    void addNode(NodeID nodeID, int size) {
+        parents[nodeID] = {}; children[nodeID] = {};
+        sizes[nodeID] = size; subCounts[nodeID] = 0;
+    }
+
     // A function to delete a source node from the DAG and return its children
     vector<NodeID> deleteSourceNode(NodeID node) {
         vector<NodeID> nodeChildren = move(children[node]);
