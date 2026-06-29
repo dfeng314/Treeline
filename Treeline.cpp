@@ -1,5 +1,6 @@
 
 // Make basic imports for general data structures
+#pragma once
 #include <algorithm>
 #include <functional>
 #include <queue>
@@ -267,5 +268,5 @@ public:
             if (node == -1) { reportedSubsets[subsetID] = {}; continue; }
             reportedSubsets[subsetID] = nodeSubsets[node]; }
         return reportedSubsets;
-    }    
+    }
 };
