@@ -1,33 +1,71 @@
 #!/usr/bin/env bash
+set -euo pipefail
+
+# Read in all inputs
 if [ "$#" -ne 2 ]; then
     echo "Usage: $0 \"command to run\" \"output_file\""
     exit 1
 fi
-
 COMMAND="$1"
-OUTPUT="$2"
+OUT="$2"
 
-# Clear/create output file
-: > "$OUTPUT"
-echo "# Profiling command: $COMMAND" >> "$OUTPUT"
-echo "# Started: $(date)" >> "$OUTPUT"
+# A function to get all descendant processes of a given process ID via tree traversal
+descendants() {
+    local current=("$@")
+    local next=()
 
-# Run the command in the background
+    # Iterate over all PIDs with potential unconsidered children
+    while [ "${#current[@]}" -gt 0 ]; do
+        printf "%s\n" "${current[@]}"
+        next=()
+
+        # Find and record all processes nested under each
+        for p in "${current[@]}"; do
+            while read -r child; do
+                [ -n "$child" ] && next+=("$child")
+            done < <(pgrep -P "$p" 2>/dev/null || true)
+        done
+
+        # Reset for the next iteration (process tree frontier)
+        current=("${next[@]}")
+    done
+}
+
+# Write the CSV header, record the date, and run the command in the background
+echo -e "STARTING DATE: \n $(date +"%Y-%m-%d %H:%M:%S")\n" > "$OUT"
+echo -e "PROFILING COMMAND: \n $COMMAND\n" >> "$OUT"
+echo -e "TIME\tRSS-KB\tRSS-GB\tPID-COUNT\tPIDS" >> "$OUT"
 bash -c "$COMMAND" &
-TARGET_PID=$!
+ROOT_PID=$!
 
-# Profile memory every second
-pidstat -r -p "$TARGET_PID" 1 >> "$OUTPUT" &
-PROFILER_PID=$!
+# Scan memory while the root process is alive, calculating elapsed time
+while kill -0 "$ROOT_PID" 2>/dev/null; do
+    TIME=$(date +"%H:%M:%S")
 
-# Wait for the target command to finish
-wait "$TARGET_PID"
-EXIT_CODE=$?
+    # Get all PIDs in the process tree and prepare for summing memory via VmRSS in /proc/$pid/status
+    mapfile -t PIDS < <(descendants "$ROOT_PID" | sort -n | uniq)
+    LIVE_PIDS=()
+    TOTAL_KB=0
+    for pid in "${PIDS[@]}"; do
+        if [ -r "/proc/$pid/status" ]; then
+            LIVE_PIDS+=("$pid")
+            RSS_KB=$(awk '/^VmRSS:/ {print $2}' "/proc/$pid/status" 2>/dev/null || echo 0)
+            RSS_KB=${RSS_KB:-0}
+            TOTAL_KB=$((TOTAL_KB + RSS_KB))
+        fi
+    done
 
-# Stop pidstat
-kill "$PROFILER_PID" 2>/dev/null
-wait "$PROFILER_PID" 2>/dev/null
-echo "# Finished: $(date)" >> "$OUTPUT"
-echo "# Exit code: $EXIT_CODE" >> "$OUTPUT"
+    # Convert KB to GB and write out output
+    TOTAL_GB=$(awk -v kb="$TOTAL_KB" 'BEGIN { printf "%.4f", kb/1024/1024 }')
+    LINE="$TIME\t$TOTAL_KB\t$TOTAL_GB\t${#LIVE_PIDS[@]}\t\"${LIVE_PIDS[*]}\""
+    echo -e "$LINE" >> "$OUT"
 
-exit "$EXIT_CODE"
+    # Wait 1 seconds before resampling memory
+    sleep 1
+done
+
+# Capture the root process exit status and return with the same
+wait "$ROOT_PID"
+STATUS=$?
+echo -e "\nEXIT STATUS OF COMMAND: $STATUS" >> "$OUT"
+exit "$STATUS"
