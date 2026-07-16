@@ -128,8 +128,8 @@ public:
         return {order, residuals};
     }
 
-    // A function to propagate a subset ID to all nodes downstream of a node
-    void proprecentSubsets(SubsetID subsetID, NodeID node) {
+    // A function to propagate a recent subset ID to all nodes downstream of a node
+    void propRecentSubset(SubsetID subsetID, NodeID node) {
         deque<NodeID> fifoQueue({node});
         while(!fifoQueue.empty()) {
             NodeID node = fifoQueue.front(); fifoQueue.pop_front();
@@ -242,7 +242,7 @@ public:
             int totalSize = 0; for (NodeID node : linkedNodes) { totalSize += sizes.at(node); }
             subsetNode = addNode(totalSize); connect(subsetNode, linkedNodes); }
         subsetMapping[subsetID] = subsetNode; subCounts[subsetNode]++; 
-        proprecentSubsets(subsetID, subsetNode);
+        propRecentSubset(subsetID, subsetNode);
     }
 
     // A function to remove a subset by deleting the subset mapping and iteratively 
