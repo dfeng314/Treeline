@@ -25,21 +25,21 @@ using namespace std;
 int main(int argc, char** argv) {
 
     // Parse all inputs
-    if (argc < 12) { 
+    if (argc < 10) {
         cout << "Usage: ./encode \\ \n";
         cout << "\t <input-subsets-path> <log-record-path> \\ \n";
         cout << "\t <output-mappings> <output-graph> \\ \n";
-        cout << "\t <n> <m> <k> <alpha> <rho> <nu> \\ \n";
+        cout << "\t <n> <m> <k> <alpha> \\ \n";
         cout << "\t <buffer-size> \\ \n";
         return 1; }
     IOMap ioMap = {
         {"in-subsets", argv[1]}, {"log-record", argv[2]}, 
         {"out-mappings", argv[3]}, {"out-graph", argv[4]}};
-    int n = stoi(argv[5]); int m = stoi(argv[6]); int k = stoi(argv[7]);
-    int alpha = stoi(argv[8]); int rho = stoi(argv[9]); int nu = stoi(argv[10]);
-    int bufferSize = stoi(argv[11]);
+    int n = stoi(argv[5]); int m = stoi(argv[6]); 
+    int k = stoi(argv[7]); int alpha = stoi(argv[8]); 
+    int bufferSize = stoi(argv[9]);
 
     // Encode into Treeline output
-    encode(ioMap, n, m, k, alpha, rho, nu, bufferSize);
+    encode(ioMap, n, m, k, alpha, bufferSize);
     return 0;
 }

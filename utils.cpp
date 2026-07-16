@@ -49,22 +49,19 @@ string stringSubset(const vector<int>& subset) {
     return result;
 }
 
-// A function to build a rank function based on alpha, rho, and nu parameters with 0-value optimization
-function<int(int, int, int)> buildRankFunction(int alpha, int rho, int nu) {
-    if (alpha == 0 && rho == 0 && nu == 0) { return [](int, int, int) -> int { return 0; }; }
-    else if (alpha == 0 && rho == 0) { return [nu](int, int, int noneCount) -> int { return nu * noneCount; }; }
-    else if (alpha == 0 && nu == 0) { return [rho](int, int residualCount, int) -> int { return rho * residualCount; }; }
-    else if (rho == 0 && nu == 0) { return [alpha](int nonResidualCount, int, int) -> int { return alpha * nonResidualCount; }; }
-    else if (alpha == 0) { return [rho, nu](int, int residualCount, int noneCount) -> int { return rho * residualCount + nu * noneCount; }; }
-    else if (rho == 0) { return [alpha, nu](int nonResidualCount, int, int noneCount) -> int { return alpha * nonResidualCount + nu * noneCount; }; }
-    else if (nu == 0) { return [alpha, rho](int nonResidualCount, int residualCount, int) -> int { return alpha * nonResidualCount + rho * residualCount; }; }
-    else { return [alpha, rho, nu](int nonResidualCount, int residualCount, int noneCount) -> int {
-        return alpha * nonResidualCount + rho * residualCount + nu * noneCount; }; }
+// A function to build a rank function based on k and 0 <= alpha <= 100, returning a function where, given a node's capture count / recent subset ID
+// and relative scaling (subset size and k), returns an alpha-weighted value of capture count and recency of use (the difference between the current subset ID and the most recent subset ID)
+function<int(int, int, SubsetID, SubsetID)> buildRankFunction(int k, int alpha) {
+    return [k, alpha](int captureCount, int subsetSize, SubsetID recentSubsetID, SubsetID curSubsetID) -> int {
+        return 
+            alpha           * (captureCount) * k + 
+            (100 - alpha)   * (k - (curSubsetID - recentSubsetID)) * subsetSize; 
+    };
 }
 
 // The function to span Treeline's interface with IO, fully encode input-formatted subsets into an output-formatted Treeline DAG
-// given IO locations, a logging / reading buffer size, n, m, k, alpha, rho, and nu
-void encode(const IOMap& ioMap, int n = -1, int m = -1, int k = 300, int alpha = 1, int rho = 0, int nu = 0, int bufferSize = 1000) {
+// given IO locations, a logging / reading buffer size, n, m, k, and alpha
+void encode(const IOMap& ioMap, int n = -1, int m = -1, int k = 300, int alpha = 40, int bufferSize = 1000) {
 
     // Set up all io streams and buffers
     ifstream inSubsetStream(ioMap.at("in-subsets")); if (!inSubsetStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-subsets")); }
@@ -79,10 +76,10 @@ void encode(const IOMap& ioMap, int n = -1, int m = -1, int k = 300, int alpha =
 
     // Set up Treeline, the rank function, and logging
     Treeline tl(n); int numTlNodes = n; int numTlEdges = 0; int numSubsetElements = 0; auto startTime = chrono::steady_clock::now(); 
-    function<int(int nonResidualCount, int residualCount, int noneCount)> rankFunction = buildRankFunction(alpha, rho, nu);
+    function<int(int captureCount, int subsetSize, SubsetID recentSubsetID, SubsetID curSubsetID)> rankFunction = buildRankFunction(k, alpha);
     logRecordStream << "ENCODING SUBSETS WITH PARAMETERS: \n\tin-subsets = " << ioMap.at("in-subsets") << ",\n\tlog-record = " << ioMap.at("log-record") << "\n";
     logRecordStream << "\tout-mappings = " << ioMap.at("out-mappings") << ",\n\tout-graph = " << ioMap.at("out-graph") << "\n";
-    logRecordStream << "\tn = " << n << ", m = " << m << ", k = " << k << ",\n\talpha = " << alpha << ", rho = " << rho << ", nu = " << nu << "\n\n";
+    logRecordStream << "\tn = " << n << ", m = " << m << ", \n\tk = " << k << ", alpha = " << alpha << "\n\n";
     logRecordStream << "*** STARTING RUN ***\n";
     logRecordStream << "milliseconds \t subsetid \t nodes \t edges \t unencodedsize \t compression" << endl;
 

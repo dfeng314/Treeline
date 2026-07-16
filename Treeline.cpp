@@ -19,8 +19,8 @@ void addVector(vector<int>& deposit, const vector<int>& toAdd) {
     deposit.reserve(deposit.size() + toAdd.size());
     deposit.insert(deposit.end(), toAdd.begin(), toAdd.end()); }
 
-// A function to calculate the default rank of a node from its capture count and size
-int defaultRankFunction(int nonResidualCount, int residualCount, int noneCount) { return nonResidualCount; }
+// A function to calculate the default rank of a node from its capture count and subset recency
+int defaultRankFunction(int captureCount, int subsetSize, SubsetID recentSubsetID, SubsetID curSubsetID) { return captureCount; }
 
 /* A Treeline object is a data structure that efficiently compresses non-random, overlapping subsets of n 
     elements using an internal DAG such that each node induces a downstream tree with a leafset of recorded 
@@ -36,20 +36,22 @@ public:
             children and parents (vectors), 
             size (number of leaf descendants),
             subset count (the number of subsets linking to a node),
+            and the most recent subset upstream ("using") the node
     */
     int n, nextNode;
     map<SubsetID, NodeID> subsetMapping;
     map<NodeID, vector<NodeID>> parents, children;
     map<NodeID, int> sizes; map<NodeID, int> subCounts;
+    map<NodeID, SubsetID> recentSubsets;
     
     // A function to add a node with given size to the DAG
     NodeID addNode(int size) {
         NodeID nodeID = nextNode++;
         parents[nodeID] = {}; children[nodeID] = {};
-        sizes[nodeID] = size; subCounts[nodeID] = 0;
+        sizes[nodeID] = size; subCounts[nodeID] = 0; recentSubsets[nodeID] = -1;
         return nodeID;
     }
-
+    
     // The constructor, by which we trivially add n leaf nodes to initialize the DAG
     Treeline(int n): n(n), nextNode(0) { for (NodeID leaf = 0; leaf < n; leaf++) { addNode(1); } }
 
@@ -57,14 +59,14 @@ public:
     // generally used for minimal Treeline reconstitution from saved output
     void addNode(NodeID nodeID, const vector<NodeID>& nodeChildren, int size) {
         parents[nodeID] = {}; addVector(children[nodeID], nodeChildren);
-        sizes[nodeID] = size; subCounts[nodeID] = 0;
+        sizes[nodeID] = size; subCounts[nodeID] = 0; recentSubsets[nodeID] = -1;
     }
 
     // A function to delete a source node from the DAG and return its children
     vector<NodeID> deleteSourceNode(NodeID node) {
         vector<NodeID> nodeChildren = move(children[node]);
         for (NodeID nodeChild : nodeChildren) { erase(parents[nodeChild], node); }
-        parents.erase(node); children.erase(node); sizes.erase(node); subCounts.erase(node);
+        parents.erase(node); children.erase(node); sizes.erase(node); subCounts.erase(node); recentSubsets.erase(node);
         return nodeChildren;
     }
 
@@ -126,15 +128,24 @@ public:
         return {order, residuals};
     }
 
+    // A function to propagate a subset ID to all nodes downstream of a node
+    void proprecentSubsets(SubsetID subsetID, NodeID node) {
+        deque<NodeID> fifoQueue({node});
+        while(!fifoQueue.empty()) {
+            NodeID node = fifoQueue.front(); fifoQueue.pop_front();
+            recentSubsets[node] = subsetID;
+            for (NodeID nodeChild : children.at(node)) { fifoQueue.push_back(nodeChild); }}
+    }
+
     /* The critical function to record a subset of elements in the Treeline:
         (1) Get a initial topological ordering from the subset
         (2) Leverage this ordering to calculate nonresidual, residual, and none counts and resulting ranks
         (3) Iterate backwards through the ordering to compute maximum ancestor ranks
         (4) Compute a second topological ordering of the sub-DAG, tiebreaking by max ancestor rank, 
         (5) Iterate forwards through this second ordering to perform tagging and determine coalescence nodes, and
-        (6) Alter the original graph, recording a node mapping to the given subset ID
+        (6) Alter the original graph, recording a node mapping to the given subset ID, and upate all mappings
         */
-    void recordSubset(SubsetID subsetID, const vector<int>& subset, const function<int(int, int, int)>& rankFunction = defaultRankFunction) {
+    void recordSubset(SubsetID subsetID, const vector<int>& subset, const function<int(int, int, int, int)>& rankFunction = defaultRankFunction) {
         if (subset.empty()) { subsetMapping[subsetID] = -1; return; }
 
         // (1) Get a topological ordering from the subset elements, original / induced sub-DAG ID bijections, and sub-DAG node sizes
@@ -144,27 +155,27 @@ public:
         map<NodeID, SubDNodeID> idToSubID; for (SubDNodeID subDNode = 0; subDNode < numSubDNodes; subDNode++) { idToSubID[subIDToID[subDNode]] = subDNode; }
         vector<int> subDSizes(numSubDNodes); for (SubDNodeID subDNode = 0; subDNode < numSubDNodes; subDNode++) { subDSizes[subDNode] = sizes.at(subIDToID[subDNode]); }
 
-        // (2) Compute all initial ranks from nonresidual, residual, and none counts, leveraging
+        // (2) Compute all initial ranks from nonresidual and residual counts, leveraging
         // that nonresidual nodes as determined from the ordering only have nonresidual children 
         vector<int> maxRanks(numSubDNodes);
         for (SubDNodeID subDNonResidualNode = 0; subDNonResidualNode < numSubDNonResiduals; subDNonResidualNode++) {
-            maxRanks[subDNonResidualNode] = rankFunction(subDSizes[subDNonResidualNode], 0, 0); }
+            maxRanks[subDNonResidualNode] = rankFunction(subDSizes[subDNonResidualNode], numLeafNodes, recentSubsets.at(subIDToID[subDNonResidualNode]), subsetID); }
+        
+        // For each residual node, compute ranks using the manually-calculated summed size of non-residual children
         for (SubDNodeID subDResidualNode = numSubDNonResiduals; subDResidualNode < numSubDNodes; subDResidualNode++) {
-            int nonResidualCount = 0; int residualCount = 0; int noneCount = 0;
+            int captureCount = 0;
             for (NodeID nodeChild : children.at(subIDToID[subDResidualNode])) {
-                if (!idToSubID.contains(nodeChild)) { noneCount += sizes[nodeChild]; continue; }
-                SubDNodeID subDNodeChild = idToSubID[nodeChild]; 
-                if (subDNodeChild < numSubDNonResiduals) { nonResidualCount += subDSizes[subDNodeChild]; continue; }
-                residualCount += subDSizes[subDNodeChild]; }
-            maxRanks[subDResidualNode] = rankFunction(nonResidualCount, residualCount, noneCount); 
-        }
+                auto subDNodeChildIterator = idToSubID.find(nodeChild); if (subDNodeChildIterator == idToSubID.end()) { continue; }
+                SubDNodeID subDNodeChild = subDNodeChildIterator->second; if (subDNodeChild >= numSubDNonResiduals) { continue; }
+                captureCount += subDSizes[subDNodeChild];
+            }
+            maxRanks[subDResidualNode] = rankFunction(captureCount, numLeafNodes, recentSubsets.at(subIDToID[subDResidualNode]), subsetID); }
 
         // (3) Iterate backwards through this sub-DAG to compute the maximum ancestor rank of each node, only considering 
         // non-residual nodes (we again only require parent consideration)
         for (SubDNodeID subDNode = numSubDNonResiduals - 1; subDNode >= 0; subDNode--) {
             for (NodeID nodeParent : parents.at(subIDToID[subDNode])) {
-                maxRanks[subDNode] = max(maxRanks[subDNode], maxRanks[idToSubID[nodeParent]]);
-            }}
+                maxRanks[subDNode] = max(maxRanks[subDNode], maxRanks[idToSubID[nodeParent]]); }}
 
         // (4) Compute a second topological ordering on this sub-DAG, tiebreaking by max ancestor rank for tagging order
         vector<SubDNodeID> taggingOrder; taggingOrder.reserve(numSubDNodes);
@@ -221,15 +232,17 @@ public:
         }
 
         // (6) Alter the original graph by directing the subset ID to a node linking to every coalesced node and every 
-        // remaining active node, or to just the single node in this list if only one exists
+        // remaining active node, or, by default, just to the single node in this list if only one exists,
+        // and update all subst mappings, subset counts, and subset recencies
         vector<NodeID> linkedNodes; linkedNodes.reserve(coalesceRecords.size() + numSubDNodes);
         for (const auto& [node, coalesceChildren] : coalesceRecords) { linkedNodes.push_back(coalesce(node, coalesceChildren)); }
         for (SubDNodeID subDNode = 0; subDNode < numSubDNodes; subDNode++) { if (active[subDNode]) { linkedNodes.push_back(subIDToID[subDNode]); }}
-        if (linkedNodes.size() == 1) { subsetMapping[subsetID] = linkedNodes[0]; subCounts[linkedNodes[0]]++; return; }
-        int totalSize = 0; for (NodeID node : linkedNodes) { totalSize += sizes.at(node); }
-        NodeID subsetNode = addNode(totalSize);
-        connect(subsetNode, linkedNodes);
-        subsetMapping[subsetID] = subsetNode; subCounts[subsetNode]++;
+        NodeID subsetNode = linkedNodes[0];
+        if (linkedNodes.size() > 1) {
+            int totalSize = 0; for (NodeID node : linkedNodes) { totalSize += sizes.at(node); }
+            subsetNode = addNode(totalSize); connect(subsetNode, linkedNodes); }
+        subsetMapping[subsetID] = subsetNode; subCounts[subsetNode]++; 
+        proprecentSubsets(subsetID, subsetNode);
     }
 
     // A function to remove a subset by deleting the subset mapping and iteratively 
