@@ -65,7 +65,9 @@ public:
     // A function to delete a source node from the DAG and return its children
     vector<NodeID> deleteSourceNode(NodeID node) {
         vector<NodeID> nodeChildren = move(children[node]);
-        for (NodeID nodeChild : nodeChildren) { erase(parents[nodeChild], node); }
+        for (NodeID nodeChild : nodeChildren) { 
+            auto it = find(parents[nodeChild].begin(), parents[nodeChild].end(), node);
+            if (it != parents[nodeChild].end()) { parents[nodeChild].erase(it); }}
         parents.erase(node); children.erase(node); sizes.erase(node); subCounts.erase(node); recentSubsets.erase(node);
         return nodeChildren;
     }
@@ -76,13 +78,17 @@ public:
         for (NodeID nodeChild : nodeChildren) { parents[nodeChild].push_back(node); }
     }
 
-    // A function to disconnect a node from a set of children
+    // A function to disconnect a node from a vector of children
     void disconnect(NodeID node, const vector<NodeID>& nodeChildren) {
-        unordered_set<NodeID> nodeChildrenSet(nodeChildren.begin(), nodeChildren.end());
+        map<NodeID, int> nodeChildrenCounts; for (NodeID nodeChild : nodeChildren) { nodeChildrenCounts[nodeChild]++; }
         children[node].erase( 
-            remove_if( children[node].begin(), children[node].end(), [&nodeChildrenSet](NodeID nodeChild) { return nodeChildrenSet.contains(nodeChild); }),
+            remove_if( children[node].begin(), children[node].end(), [&nodeChildrenCounts](NodeID nodeChild) { 
+                if (!nodeChildrenCounts.contains(nodeChild) || nodeChildrenCounts[nodeChild] == 0) { return false; } 
+                nodeChildrenCounts[nodeChild]--; return true;}),
             children[node].end());
-        for (NodeID nodeChild : nodeChildren) { erase(parents[nodeChild], node); }
+        for (NodeID nodeChild : nodeChildren) { 
+            auto it = find(parents[nodeChild].begin(), parents[nodeChild].end(), node);
+            if (it != parents[nodeChild].end()) { parents[nodeChild].erase(it); }}
     }
 
     // A function to create and return a new coalesce node between a node and some children
@@ -106,7 +112,7 @@ public:
 
     // A function to return a topological ordering of the DAG from a subset of starting leaves, additionally 
     // returning "residual" nodes: those reachable from the start but whose children were not all considered
-    pair<vector<NodeID>, vector<NodeID>> getTopologicalOrdering(const vector<NodeID>& startLeaves) const {
+    pair<vector<NodeID>, vector<NodeID>> getTopologicalOrdering(const unordered_set<NodeID>& startLeaves) const {
         vector<NodeID> order, residuals;
         map<NodeID, int> childrenConsideredCount;
         deque<NodeID> fifoQueue(startLeaves.begin(), startLeaves.end());
@@ -149,27 +155,22 @@ public:
         if (subset.empty()) { subsetMapping[subsetID] = -1; return; }
 
         // (1) Get a topological ordering from the subset elements, original / induced sub-DAG ID bijections, and sub-DAG node sizes
-        auto [subIDToID, residuals] = getTopologicalOrdering(subset);
-        const int numLeafNodes = subset.size(); const int numSubDNonResiduals = subIDToID.size(); const int numSubDNodes = numSubDNonResiduals + residuals.size();
+        unordered_set<NodeID> leafSet(subset.begin(), subset.end());
+        auto [subIDToID, residuals] = getTopologicalOrdering(leafSet);
+        const int subsetSize = subset.size();
+        const int numLeafNodes = leafSet.size(); const int numSubDNonResiduals = subIDToID.size(); const int numSubDNodes = numSubDNonResiduals + residuals.size();
         addVector(subIDToID, residuals);
         map<NodeID, SubDNodeID> idToSubID; for (SubDNodeID subDNode = 0; subDNode < numSubDNodes; subDNode++) { idToSubID[subIDToID[subDNode]] = subDNode; }
-        vector<int> subDSizes(numSubDNodes); for (SubDNodeID subDNode = 0; subDNode < numSubDNodes; subDNode++) { subDSizes[subDNode] = sizes.at(subIDToID[subDNode]); }
 
-        // (2) Compute all initial ranks from nonresidual and residual counts, leveraging
-        // that nonresidual nodes as determined from the ordering only have nonresidual children 
+        // (2) Compute all initial ranks from capture counts
+        vector<int> captureCounts(numSubDNodes);
+        for (NodeID leaf : subset) { captureCounts[idToSubID[leaf]]++; }
+        for (SubDNodeID subDNode = 0; subDNode < numSubDNonResiduals; subDNode++) {
+            for (NodeID nodeParent : parents.at(subIDToID[subDNode])) {
+                captureCounts[idToSubID[nodeParent]] += captureCounts[subDNode]; }}
         vector<int> maxRanks(numSubDNodes);
-        for (SubDNodeID subDNonResidualNode = 0; subDNonResidualNode < numSubDNonResiduals; subDNonResidualNode++) {
-            maxRanks[subDNonResidualNode] = rankFunction(subDSizes[subDNonResidualNode], numLeafNodes, recentSubsets.at(subIDToID[subDNonResidualNode]), subsetID); }
-        
-        // For each residual node, compute ranks using the manually-calculated summed size of non-residual children
-        for (SubDNodeID subDResidualNode = numSubDNonResiduals; subDResidualNode < numSubDNodes; subDResidualNode++) {
-            int captureCount = 0;
-            for (NodeID nodeChild : children.at(subIDToID[subDResidualNode])) {
-                auto subDNodeChildIterator = idToSubID.find(nodeChild); if (subDNodeChildIterator == idToSubID.end()) { continue; }
-                SubDNodeID subDNodeChild = subDNodeChildIterator->second; if (subDNodeChild >= numSubDNonResiduals) { continue; }
-                captureCount += subDSizes[subDNodeChild];
-            }
-            maxRanks[subDResidualNode] = rankFunction(captureCount, numLeafNodes, recentSubsets.at(subIDToID[subDResidualNode]), subsetID); }
+        for (SubDNodeID subDNode = 0; subDNode < numSubDNodes; subDNode++) {
+            maxRanks[subDNode] = rankFunction(captureCounts[subDNode], subsetSize, recentSubsets.at(subIDToID[subDNode]), subsetID); }
 
         // (3) Iterate backwards through this sub-DAG to compute the maximum ancestor rank of each node, only considering 
         // non-residual nodes (we again only require parent consideration)
@@ -204,30 +205,31 @@ public:
             taggingOrder.push_back(subDNode);
         }
 
-        // (5) Perform all tagging by this second ordering, using a continous "active" boolean vector 
-        // to determine which nodes contain children that must still be accounted for
-        vector<bool> active(numSubDNodes);
+        // (5) Perform all tagging by this second ordering, using a continous "active" int vector 
+        // to determine how many times nodes must be accounted for
+        vector<int> activeCounts(numSubDNodes); for (NodeID leaf : subset) { activeCounts[idToSubID[leaf]]++; }
         vector<pair<NodeID, vector<NodeID>>> coalesceRecords;
         for (SubDNodeID subDNode : taggingOrder) {
-            if (subDNode < numLeafNodes) { active[subDNode] = true; continue; }
+            if (subDNode < numLeafNodes) { continue; }
 
             // Determine all active children, noting that residual nodes may have children outside the sub-DAG
             const auto& nodeSubDChildren = children.at(subIDToID[subDNode]);
             vector<SubDNodeID> activeChildren; activeChildren.reserve(nodeSubDChildren.size());
             for (NodeID nodeChild : nodeSubDChildren) { 
                 if (!idToSubID.contains(nodeChild)) { continue; } SubDNodeID subDNodeChild = idToSubID[nodeChild];
-                if (active[subDNodeChild]) { activeChildren.push_back(subDNodeChild); }}
+                if (activeCounts[subDNodeChild] > 0) { activeCounts[subDNodeChild]--; activeChildren.push_back(subDNodeChild); }
+            }
 
-            // If all children are active, flip them to inactive and flip ourselves to active 
-            if (activeChildren.size() == nodeSubDChildren.size()) {
-                for (SubDNodeID subDNodeChild : activeChildren) { active[subDNodeChild] = false; }
-                active[subDNode] = true;
-                continue; }
+            // If there's only 1 active child, leave it; reverse the active count and continue
+            if (activeChildren.size() == 1) { activeCounts[activeChildren[0]]++; continue; }
 
-            // If more than one child is active, slate all original IDs for coalescence and flip to inactive
+            // If all children are active, update ourselves with an active count
+            if (activeChildren.size() == nodeSubDChildren.size()) { activeCounts[subDNode]++; continue; }
+
+            // If some of the children are active, slate all original IDs for coalescence
             if (activeChildren.size() > 1) {
                 vector<NodeID> coalesceChildren; coalesceChildren.reserve(activeChildren.size());
-                for (SubDNodeID subDNodeChild : activeChildren) { coalesceChildren.push_back(subIDToID[subDNodeChild]); active[subDNodeChild] = false; }
+                for (SubDNodeID subDNodeChild : activeChildren) { coalesceChildren.push_back(subIDToID[subDNodeChild]); }
                 coalesceRecords.emplace_back(subIDToID[subDNode], move(coalesceChildren)); }
         }
 
@@ -236,7 +238,8 @@ public:
         // and update all subst mappings, subset counts, and subset recencies
         vector<NodeID> linkedNodes; linkedNodes.reserve(coalesceRecords.size() + numSubDNodes);
         for (const auto& [node, coalesceChildren] : coalesceRecords) { linkedNodes.push_back(coalesce(node, coalesceChildren)); }
-        for (SubDNodeID subDNode = 0; subDNode < numSubDNodes; subDNode++) { if (active[subDNode]) { linkedNodes.push_back(subIDToID[subDNode]); }}
+        for (SubDNodeID subDNode = 0; subDNode < numSubDNodes; subDNode++) { 
+            while (activeCounts[subDNode] > 0) { activeCounts[subDNode]--; linkedNodes.push_back(subIDToID[subDNode]); }}
         NodeID subsetNode = linkedNodes[0];
         if (linkedNodes.size() > 1) {
             int totalSize = 0; for (NodeID node : linkedNodes) { totalSize += sizes.at(node); }

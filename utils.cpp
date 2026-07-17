@@ -187,9 +187,9 @@ void verify(const IOMap& ioMap, int bufferSize = 1000) {
         readLines(inSubsetStream, linesData, bufferSize, n);
         for (SubsetID requestedSubsetID = numSubsetsVerified; requestedSubsetID < endSubsetID; requestedSubsetID++) {
             vector<int>& inputSubset = linesData[requestedSubsetID % bufferSize].second; vector<int>& requestedSubset = requestedSubsets.at(requestedSubsetID);
-            unordered_set<int> inputSubsetSet(inputSubset.begin(), inputSubset.end()); 
-            unordered_set<int> requestedSubsetSet(requestedSubset.begin(), requestedSubset.end());
-            bool subsetVerified = (inputSubset.size() == requestedSubset.size()) && (inputSubsetSet == requestedSubsetSet);
+            vector<int> sortedInputSubset = inputSubset; sort(sortedInputSubset.begin(), sortedInputSubset.end());
+            vector<int> sortedRequestedSubset = requestedSubset; sort(sortedRequestedSubset.begin(), sortedRequestedSubset.end());
+            bool subsetVerified = (sortedInputSubset.size() == sortedRequestedSubset.size()) && (sortedInputSubset == sortedRequestedSubset);
             if (!subsetVerified) {
                 endTime = chrono::steady_clock::now(); elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
                 logRecordStream << elapsedTime << "\t" << "ERROR FOUND ON SUBSET " << requestedSubsetID << "\n" << endl;
