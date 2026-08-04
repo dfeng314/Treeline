@@ -10,11 +10,11 @@ def main(argv = None):
 
     # Formalize and parse all inputs
     parser = argparse.ArgumentParser(description = ( \
-        "Efficiently encode sets of subsets (SNP Carrier data) with Treeline's C++ machinery, " + \
+        "Efficiently encode sets of multisets (SNP Carrier data) with Treeline's C++ machinery, " + \
         "writing ouputs, runtime, logs, and memory usage to one directory."), \
         formatter_class = argparse.ArgumentDefaultsHelpFormatter)
-    parser.add_argument("--input-subsets", metavar = "", type = str, required = True, \
-        help = "Path to input subsets, csv-formatted file.")
+    parser.add_argument("--input-multisets", metavar = "", type = str, required = True, \
+        help = "Path to input multisets, csv-formatted file.")
     parser.add_argument("--dir", metavar = "", type = str, required = True, \
         help = "Directory for all output, runtime, logs, and memory usage files.")
     
@@ -22,13 +22,13 @@ def main(argv = None):
     parser.add_argument("-n", metavar = "", type = int, default = -1, \
         help = "Number of haplotypes in input (0 <= ID < n) to encode.")
     parser.add_argument("-m", metavar = "", type = int, default = -1, \
-        help = "Number of subsets in input to encode.")
+        help = "Number of multisets in input to encode.")
     parser.add_argument("-k", metavar = "", type = int, default = 300, \
         help = "SNP length of Treeline window to maintain in compression.")
     parser.add_argument("-alpha", metavar = "", type = int, default = 40, \
         help = "Linear weight between prioritizing high capture count (100%%) and node recency (0%%).")
     parser.add_argument("-bufferSize", metavar = "", type = int, default = 1000, \
-        help = "Length of input subsets to hold in memory at once and log.")
+        help = "Length of input multisets to hold in memory at once and log.")
     args = parser.parse_args(argv)
 
     # Create output directory and get the Treeline directory Path
@@ -36,7 +36,7 @@ def main(argv = None):
     treelinePath = str(Path(__file__).resolve().parent)
 
     # Set up and run C++'s excutable command, wrapped in memory profiling
-    tlEncodeCommand = treelinePath + "/encode " + (args.input_subsets) + " " + \
+    tlEncodeCommand = treelinePath + "/encode " + (args.input_multisets) + " " + \
         (args.dir + "/log-encode-record.txt") + " " + \
         (args.dir + "/out-mappings.txt") + " " + (args.dir + "/out-graph.txt") + " " + \
         str(args.n) + " " + str(args.m) + " " + \
