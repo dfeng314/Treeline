@@ -17,22 +17,17 @@ using namespace std;
 using LineData = pair<int, vector<int>>;
 using IOMap = map<string, string>;
 
-// A function to read the next set of lines from an input stream into a line data vector,
-// optionally partitioning the first value, filtering to values below a limit, and returning whether the file limit has been reached
-bool readLines(istream& inStream, vector<LineData>& linesData, int length, int maxVal = -1, bool partitionFirst = false) {
-    linesData.clear(); linesData.reserve(length);
-    string line; int curLength = 0;
-    while (curLength < length) {
-        if (!getline(inStream, line)) { return false; }
-        LineData data; stringstream ss(line); string token; bool firstToken = partitionFirst;
-        while (getline(ss, token, ',')) {
-            if (token.empty()) { continue; } int value = stoi(token); 
-            if (maxVal == -1 || value < maxVal) {
-                if (firstToken) { data.first = value; firstToken = false; } 
-                else { data.second.push_back(value); }}}
-        linesData.emplace_back(move(data)); curLength++;
-    } return true;
-}
+// A function to read a line of integers from an input stream, optionally partitioning
+// the first value and filtering to values below a maximum (first is -1 if stream limit reached)
+LineData readLine(istream& inStream, int maxVal = -1, bool partitionFirst = false) {
+    string line; if (!getline(inStream, line)) { return {-1, {}}; }
+    LineData data; stringstream ss(line); string token; bool firstToken = partitionFirst;
+    while (getline(ss, token, ',')) {
+        if (token.empty()) { continue; } int value = stoi(token); 
+        if (maxVal == -1 || value < maxVal) {
+            if (firstToken) { data.first = value; firstToken = false; } 
+            else { data.second.push_back(value); }}}
+    return data; }
 
 // A function to create a simple string representation of any arbitrary integer vector
 string stringVector(const vector<int>& intVector) {
@@ -62,10 +57,9 @@ void encode(const IOMap& ioMap, int n = -1, int m = -1, int k = 300, int alpha =
     ofstream logRecordStream(ioMap.at("log-record")); if (!logRecordStream) { throw runtime_error("Unable to open log file: " + ioMap.at("log-record")); }
     ofstream outMappingStream(ioMap.at("out-mappings")); if (!outMappingStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-mappings")); }
     ofstream outGraphStream(ioMap.at("out-graph")); if (!outGraphStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-graph")); }
-    string outMappingBuffer; string outGraphBuffer; vector<LineData> linesData;
 
     // Read the first line of the input multiset file, determining n and m if not provided
-    readLines(inMultisetStream, linesData, 1); if (n == -1) { n = linesData[0].second[0]; } if (m == -1) { m = linesData[0].second[1]; }
+    LineData lineData = readLine(inMultisetStream); if (n == -1) { n = lineData.second[0]; } if (m == -1) { m = lineData.second[1]; }
     outMappingStream << m << "\n"; outGraphStream << n << "\n";
 
     // Set up Treeline, the rank function, and logging
@@ -79,47 +73,42 @@ void encode(const IOMap& ioMap, int n = -1, int m = -1, int k = 300, int alpha =
 
     // Encode the first k multisets
     for (MultisetID multisetID = 0; multisetID < min(k, m); multisetID++) { 
-        if (multisetID % bufferSize == 0) { readLines(inMultisetStream, linesData, bufferSize, n); }
-        const vector<int>& multiset = linesData[multisetID % bufferSize].second; numMultisetElements += multiset.size();
-        tl.recordMultiset(multisetID, multiset, rankFunction); 
+        lineData = readLine(inMultisetStream, n); const vector<int>& multiset = lineData.second; numMultisetElements += multiset.size();
+        tl.recordMultiset(multisetID, multiset, rankFunction);
     
-        // Push all output and logging information
+        // Record logging information
         if (multisetID % bufferSize == 0) { 
             auto endTime = chrono::steady_clock::now(); auto elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
             logRecordStream << elapsedTime << "\t" << multisetID << "\t" << numTlNodes << "\t" << numTlEdges << "\t" << numMultisetElements << 
-            "\t" << static_cast<double>(100.0 * numTlEdges / numMultisetElements) << "%" << endl;
-            outMappingStream << outMappingBuffer; outMappingBuffer.clear(); outGraphStream << outGraphBuffer; outGraphBuffer.clear(); }}
+            "\t" << static_cast<double>(100.0 * numTlEdges / numMultisetElements) << "%" << endl; }}
 
     // Encode the remaining multisets...
     for (MultisetID multisetID = k; multisetID < m; multisetID++) {
-        if (multisetID % bufferSize == 0) { readLines(inMultisetStream, linesData, bufferSize, n); }
-        const vector<int>& multiset = linesData[multisetID % bufferSize].second; numMultisetElements += multiset.size();
+        lineData = readLine(inMultisetStream, n); const vector<int>& multiset = lineData.second; numMultisetElements += multiset.size();
         tl.recordMultiset(multisetID, multiset, rankFunction);
 
         // ...Additionally removing and documenting multisets now outside of the k window
         MultisetID removedMultisetID = multisetID - k; auto [removedNode, removedNodeChildren] = tl.removeMultiset(removedMultisetID);
         numTlNodes += removedNodeChildren.size(); for (const auto& [node, nodeChildren] : removedNodeChildren) { numTlEdges += nodeChildren.size(); }
-        outMappingBuffer += to_string(removedNode) + "\n"; for (const auto& [node, nodeChildren] : removedNodeChildren) { outGraphBuffer += to_string(node) + "," + stringVector(nodeChildren) + "\n"; }
+        outMappingStream << to_string(removedNode) << "\n"; for (const auto& [node, nodeChildren] : removedNodeChildren) { outGraphStream << to_string(node) << "," << stringVector(nodeChildren) << "\n"; }
 
-        // Push all output and logging information
+        // Record logging
         if (multisetID % bufferSize == 0) { 
             auto endTime = chrono::steady_clock::now(); auto elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
             logRecordStream << elapsedTime << "\t" << multisetID << "\t" << numTlNodes << "\t" << numTlEdges << "\t" << numMultisetElements << 
-            "\t" << static_cast<double>(100.0 * numTlEdges / numMultisetElements) << "%" << endl;
-            outMappingStream << outMappingBuffer; outMappingBuffer.clear(); outGraphStream << outGraphBuffer; outGraphBuffer.clear(); }}
-
+            "\t" << static_cast<double>(100.0 * numTlEdges / numMultisetElements) << "%" << endl; }}
+            
     // Remove and document the last k multisets
     for (MultisetID removedMultisetID = max(0, m - k); removedMultisetID < m; removedMultisetID++) {
         auto [removedNode, removedNodeChildren] = tl.removeMultiset(removedMultisetID);
         numTlNodes += removedNodeChildren.size(); for (const auto& [node, nodeChildren] : removedNodeChildren) { numTlEdges += nodeChildren.size(); }
-        outMappingBuffer += to_string(removedNode) + "\n"; for (const auto& [node, nodeChildren] : removedNodeChildren) { outGraphBuffer += to_string(node) + "," + stringVector(nodeChildren) + "\n"; }}
+        outMappingStream << to_string(removedNode) << "\n"; for (const auto& [node, nodeChildren] : removedNodeChildren) { outGraphStream << to_string(node) << "," << stringVector(nodeChildren) << "\n"; }}
 
-    // Push all output and logging information before returning
+    // Record all final logging and return
     auto endTime = chrono::steady_clock::now(); auto elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
     logRecordStream << elapsedTime << "\t" << (m - 1) << "\t" << numTlNodes << "\t" << numTlEdges << "\t" << numMultisetElements << 
     "\t" << static_cast<double>(100.0 * numTlEdges / numMultisetElements) << "%" << endl;
     logRecordStream << "*** RUN COMPLETED ***" << endl;
-    outMappingStream << outMappingBuffer; outMappingBuffer.clear(); outGraphStream << outGraphBuffer; outGraphBuffer.clear();
     return;
 }
 
@@ -132,11 +121,10 @@ void verify(const IOMap& ioMap, int bufferSize = 1000) {
     ifstream inMappingStream(ioMap.at("in-mappings")); if (!inMappingStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-mappings")); }
     ifstream inGraphStream(ioMap.at("in-graph")); if (!inGraphStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-graph")); }
     ofstream logRecordStream(ioMap.at("log-record")); if (!logRecordStream) { throw runtime_error("Unable to open log file: " + ioMap.at("log-record")); }
-    vector<LineData> linesData; 
 
     // Determine the sizes of encoded data n and m from the graph and mapping files
-    readLines(inGraphStream, linesData, 1); int n = linesData[0].second[0];
-    readLines(inMappingStream, linesData, 1); int m = linesData[0].second[0];
+    LineData lineData = readLine(inGraphStream); int n = lineData.second[0];
+    lineData = readLine(inMappingStream); int m = lineData.second[0];
 
     // Set up Treeline and logging
     auto startTime = chrono::steady_clock::now(); 
@@ -150,51 +138,60 @@ void verify(const IOMap& ioMap, int bufferSize = 1000) {
     logRecordStream << elapsedTime << "\t" << "RECONSTITUING TREELINE..." << endl;
     Treeline tl(n); int numNodes = n;
 
-    // Read the graph file in batches
+    // Read the graph file
     while (true) {
-        endTime = chrono::steady_clock::now(); auto elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
-        logRecordStream << elapsedTime << "\t" << "Reconstituted " << numNodes << " nodes..." << endl;
-        bool fileContinues = readLines(inGraphStream, linesData, bufferSize, -1, true);
-        numNodes += linesData.size(); for (const auto& [node, nodeChildren] : linesData) { tl.addNode(node, nodeChildren); }
-        if (!fileContinues) { 
-            endTime = chrono::steady_clock::now(); elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
-            logRecordStream << elapsedTime << "\t" << "Reconstituted " << numNodes << " nodes." << endl; break; }}
+        lineData = readLine(inGraphStream, -1, true); if (lineData.first == -1) { break; }
+        numNodes++; tl.addNode(lineData.first, lineData.second);
 
-    // Read the multiset mapping file in batches
-    for (MultisetID multisetID = 0; multisetID < m; multisetID++) { 
-        if (multisetID % bufferSize == 0) { 
+        // Record logging
+        if (numNodes % bufferSize == 0) { 
             endTime = chrono::steady_clock::now(); elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
-            logRecordStream << elapsedTime << "\t" << "Reconstituted " << multisetID << " multiset mappings..." << endl;
-            readLines(inMappingStream, linesData, bufferSize); }
-        NodeID multisetNode = linesData[multisetID % bufferSize].second[0]; tl.multisetMapping[multisetID] = multisetNode; }
+            logRecordStream << elapsedTime << "\t" << "Reconstituted " << numNodes << " nodes." << endl; }}
+
+    // Read the multiset mapping file
+    for (MultisetID multisetID = 0; multisetID < m; multisetID++) { 
+        lineData = readLine(inMappingStream);
+        NodeID multisetNode = lineData.second[0]; tl.multisetMapping[multisetID] = multisetNode;
+
+        // Record logging
+        if (multisetID % bufferSize == 0) {
+            endTime = chrono::steady_clock::now(); elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
+            logRecordStream << elapsedTime << "\t" << "Reconstituted " << multisetID << " multiset mappings..." << endl; }}
+        
     endTime = chrono::steady_clock::now(); elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
     logRecordStream << elapsedTime << "\t" << "Reconstituted " << m << " multiset mappings." << endl;
     logRecordStream << elapsedTime << "\t" << "RECONSTITUTION COMPLETE; VERIFYING..." << endl;
 
-    // Verify the Treeline's encoded multisets against the input multisets in batches
-    int numMultisetsVerified = 0; readLines(inMultisetStream, linesData, 1);
-    while (true) {
-        int endMultisetID = min(numMultisetsVerified + bufferSize, m);
-        vector<MultisetID> requestedMultisetIDs; requestedMultisetIDs.reserve(bufferSize);
-        for (MultisetID requestedMultisetID = numMultisetsVerified; requestedMultisetID < endMultisetID; requestedMultisetID++) { requestedMultisetIDs.push_back(requestedMultisetID); }
-        map<MultisetID, vector<int>> requestedMultisets = tl.getMultisets(requestedMultisetIDs);
-        readLines(inMultisetStream, linesData, bufferSize, n);
-        for (MultisetID requestedMultisetID = numMultisetsVerified; requestedMultisetID < endMultisetID; requestedMultisetID++) {
-            const vector<int>& inputMultiset = linesData[requestedMultisetID % bufferSize].second; const vector<int>& requestedMultiset = requestedMultisets.at(requestedMultisetID);
-            vector<int> sortedInputMultiset = inputMultiset; sort(sortedInputMultiset.begin(), sortedInputMultiset.end());
-            vector<int> sortedRequestedMultiset = requestedMultiset; sort(sortedRequestedMultiset.begin(), sortedRequestedMultiset.end());
-            bool multisetVerified = (sortedInputMultiset.size() == sortedRequestedMultiset.size()) && (sortedInputMultiset == sortedRequestedMultiset);
-            if (!multisetVerified) {
-                endTime = chrono::steady_clock::now(); elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
-                logRecordStream << elapsedTime << "\t" << "ERROR FOUND ON SUBSET " << requestedMultisetID << "\n" << endl;
-                logRecordStream << "Input multiset: (" << inputMultiset.size() << " / {" << stringVector(inputMultiset) << "})\n";
-                logRecordStream << "Multiset upon request from Treeline: (" << requestedMultiset.size() << " / {" << stringVector(requestedMultiset) << "})\n";
-                logRecordStream << "*** ENDING RUN ON FAILURE ***\n";
-                return; }          
-        } 
-        numMultisetsVerified = endMultisetID;
-        endTime = chrono::steady_clock::now(); elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
-        logRecordStream << elapsedTime << "\t" << "Multiset 0 to " << numMultisetsVerified << " verified." << endl;  
-        if (numMultisetsVerified == m) { logRecordStream << elapsedTime << "\t" << "ALL SUBSETS VERIFIED; ENCODING VERIFIED." << endl; break; }}
+    // Verify the Treeline's encoded multisets against the input multisets in order
+    map<MultisetID, vector<int>> requestedMultisets;
+    lineData = readLine(inMultisetStream);
+    for (MultisetID multisetID = 0; multisetID < m; multisetID++) { 
+
+        // Determine multisets from Treeline in batches
+        if (multisetID % bufferSize == 0) {
+            int endMultisetID = min(multisetID + bufferSize, m);
+            vector<MultisetID> requestedMultisetIDs; requestedMultisetIDs.reserve(bufferSize);
+            for (MultisetID requestedMultisetID = multisetID; requestedMultisetID < endMultisetID; requestedMultisetID++) { requestedMultisetIDs.push_back(requestedMultisetID); }
+            requestedMultisets = tl.getMultisets(requestedMultisetIDs); 
+            endTime = chrono::steady_clock::now(); elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
+            logRecordStream << elapsedTime << "\t" << "Multiset 0 to " << multisetID << " verified." << endl;
+        }
+
+        lineData = readLine(inMultisetStream, n);
+        const vector<int>& inputMultiset = lineData.second; const vector<int>& requestedMultiset = requestedMultisets[multisetID];
+        vector<int> sortedInputMultiset = inputMultiset; sort(sortedInputMultiset.begin(), sortedInputMultiset.end());
+        vector<int> sortedRequestedMultiset = requestedMultiset; sort(sortedRequestedMultiset.begin(), sortedRequestedMultiset.end());
+        bool multisetVerified = (sortedInputMultiset.size() == sortedRequestedMultiset.size()) && (sortedInputMultiset == sortedRequestedMultiset);
+        if (!multisetVerified) {
+            endTime = chrono::steady_clock::now(); elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
+            logRecordStream << elapsedTime << "\t" << "ERROR FOUND ON SUBSET " << multisetID << "\n" << endl;
+            logRecordStream << "Input multiset: (" << inputMultiset.size() << " / {" << stringVector(inputMultiset) << "})\n";
+            logRecordStream << "Multiset upon request from Treeline: (" << requestedMultiset.size() << " / {" << stringVector(requestedMultiset) << "})\n";
+            logRecordStream << "*** ENDING RUN ON FAILURE ***\n";
+            return; }}
+
+    endTime = chrono::steady_clock::now(); elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
+    logRecordStream << elapsedTime << "\t" << "Multiset 0 to " << m << " verified." << endl;  
+    logRecordStream << elapsedTime << "\t" << "ALL SUBSETS VERIFIED; ENCODING VERIFIED." << endl;
     logRecordStream << "*** ENDING RUN ***\n";
 }
