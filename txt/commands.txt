@@ -1,0 +1,3 @@
+clear
+g++ -std=c++20 encode.cpp -o encode
+g++ -std=c++20 verify.cpp -o verify

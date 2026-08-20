@@ -1,0 +1,22 @@
+
+// Import utils (including Treeline)
+using namespace std;
+#include "utils.cpp"
+
+int main(int argc, char** argv) {
+
+    // Parse all inputs
+    if (argc < 6) { 
+        cout << "Usage: \t ./verify \\ \n";
+        cout << "\t <input-multisets-path> <input-mappings> \\ \n";
+        cout << "\t <input-graph> <log-record-path> <buffer-size> \\ \n";
+        return 1; }
+    IOMap ioMap = {
+        {"in-multisets", argv[1]}, {"in-mappings", argv[2]}, 
+        {"in-graph", argv[3]}, {"log-record", argv[4]}};
+    int bufferSize = stoi(argv[5]);
+
+    // Verify Treeline output
+    verify(ioMap, bufferSize);
+    return 0;
+}
