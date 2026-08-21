@@ -39,7 +39,7 @@ def main(argv = None):
     tlEncodeCommand = treelineVcfPath + "/encode " + (args.input_vcf) + " " + \
         (args.dir + "/log-encode-record.txt") + " " + \
         (args.dir + "/out-children.bin") + " " + (args.dir + "/out-pointers.bin") + " " + \
-        (args.dir + "/out-nodes.bin") + " " + (args.dir + "/out-mappings.bin") + " " + \
+        (args.dir + "/out-nodes.bin") + " " + (args.dir + "/out-mappings.bin") + " " + (args.dir + "/out-metadata.txt") + " " + \
         str(args.region) + " " + str((int)(args.unphased)) + " " + \
         str(args.k) + " " + str(args.alpha) + " " + str(args.bufferSize)
     fullCommand = treelineVcfPath + "/../core/memprof.sh \"" + tlEncodeCommand + "\" " + (args.dir + "/log-encode-memory.txt")
