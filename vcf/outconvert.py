@@ -98,7 +98,7 @@ def main(argv = None):
     endTime = round((time.monotonic() - startTime) * 1000)
     logRecordFile.write((str)(endTime) + "\tDERIVING NODE REORDERING...\n")
     logRecordFile.flush()
-    invertedNodeOrder = np.empty_like(nodesArr)
+    invertedNodeOrder = np.empty(int(np.max(nodesArr)) + 1)
     invertedNodeOrder[nodesArr] = np.arange(len(nodesArr), dtype = np.int32)
     numNodes = len(nodesArr)
 

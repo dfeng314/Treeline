@@ -156,3 +156,86 @@ void encode(const IOMap& ioMap, string region = ".", bool unphased = false, int 
     return;
 }
 
+// The function to scan a set of Treeline output files, detect nodes of various indegrees / outdegrees, and eliminate them to new Treeline outputs
+void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = {"2x2"}, int bufferSize = 1000) {
+
+    // Set up all input streams
+    ifstream inChildrenStream(ioMap.at("in-children"), ios::binary); if (!inChildrenStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-children")); }
+    ifstream inMappingStream(ioMap.at("in-mappings"), ios::binary | ios::ate); if (!inMappingStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-mappings")); }
+    ifstream inNodesStream(ioMap.at("in-nodes"), ios::binary); if (!inNodesStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-nodes")); }
+    ifstream inPointersStream(ioMap.at("in-pointers"), ios::binary); if (!inPointersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-pointers")); }
+
+    // Set up all log and output streams, and begin logging
+    auto startTime = chrono::steady_clock::now(); 
+    ofstream logRecordStream(ioMap.at("log-record")); if (!logRecordStream) { throw runtime_error("Unable to open log file: " + ioMap.at("log-record")); }
+    ofstream outChildrenStream(ioMap.at("out-children"), ios::binary); if (!outChildrenStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-children")); }
+    ofstream outMappingStream(ioMap.at("out-mappings"), ios::binary); if (!outMappingStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-mappings")); }
+    ofstream outNodesStream(ioMap.at("out-nodes"), ios::binary); if (!outNodesStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-nodes")); }
+    ofstream outPointersStream(ioMap.at("out-pointers"), ios::binary); if (!outPointersStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-pointers")); }
+    logRecordStream << "REDUCING TREELINE OUTPUT WITH PARAMETERS:\n";
+    logRecordStream << "\tin-children = " << ioMap.at("in-children") << ",\n\tin-mappings = " << ioMap.at("in-mappings") << ",\n";
+    logRecordStream << "\tin-nodes = " << ioMap.at("in-nodes") << ",\n\tin-pointers = " << ioMap.at("in-pointers") << ",\n";
+    logRecordStream << "\tlog-record = " << ioMap.at("log-record") << ",\n";
+    logRecordStream << "\tout-children = " << ioMap.at("out-children") << ",\n\tout-mappings = " << ioMap.at("out-mappings") << ",\n";
+    logRecordStream << "\tout-nodes = " << ioMap.at("out-nodes") << ",\n\tout-pointers = " << ioMap.at("out-pointers") << ",\n";
+    logRecordStream << "\teliminate-degrees = "; for (const string& degree : eliminateDegrees) { logRecordStream << degree << "\t"; } logRecordStream << "\n\t";
+    logRecordStream << "bufferSize = " << bufferSize << "\n\n";
+    logRecordStream << "*** STARTING RUN ***\n";
+    logRecordStream << "milliseconds \t nodesread"; for (const string& degree : eliminateDegrees) { logRecordStream << "\t" << degree << "elim " << degree << "frac"; } logRecordStream << "\tnodesout" << endl;
+    
+    // Read SNP-mapped nodes into the whitelist and directly write out mappings
+    int m = inMappingStream.tellg() / sizeof(int); inMappingStream.seekg(0, ios::beg); int n = -1;
+    vector<int> mappingNodes(m); inMappingStream.read(reinterpret_cast<char*>(mappingNodes.data()), m * sizeof(int));
+    unordered_set<int> whiteListedNodes(mappingNodes.begin(), mappingNodes.end());
+    writeBinaryVector(outMappingStream, mappingNodes);
+    int totalNodesRead = 0; int totalNodesOut = 0; map<string, int> degreeBannedCounts;
+
+    // Read buffer-sized lists of node IDs, initializing partition-specific Treelines
+    int curPointer = 0; int curOutPointer = 0; inPointersStream.seekg(sizeof(int), ios::cur); int numNodesRead = -1;
+    while (numNodesRead != 0) {
+        vector<int> nodesRead(bufferSize); inNodesStream.read(reinterpret_cast<char*>(nodesRead.data()), bufferSize * sizeof(int));
+        numNodesRead = inNodesStream.gcount() / sizeof(int); nodesRead.resize(numNodesRead);
+        if (n == -1) { n = nodesRead[0]; } Treeline tl = Treeline(n);
+        vector<NodeID> savedNodes; savedNodes.reserve(numNodesRead);
+
+        // Read all nodes' children to reconstruct a Treeline on the partition
+        for (NodeID node : nodesRead) {
+            int nextPointer; inPointersStream.read(reinterpret_cast<char*>(&nextPointer), sizeof(int));
+            vector<int> nodeChildren(nextPointer - curPointer); inChildrenStream.read(reinterpret_cast<char*>(nodeChildren.data()), (nextPointer - curPointer) * sizeof(int)); curPointer = nextPointer;
+            tl.connect(node, nodeChildren); }
+
+        // Iterate over the parition's nodes in topological order, eliminating banned-degree, non-whitelisted nodes,
+        // whitelisting any nodes from future partitions whose parents would be locked in the current partition 
+        // (Children of this partition's nodes that were not enumerated here (no children available))
+        for (NodeID node : nodesRead) {
+            vector<NodeID> nodeChildren = tl.children[node]; vector<NodeID> nodeParents = tl.parents[node];
+            for(NodeID nodeChild : nodeChildren) { if (tl.children[nodeChild].size() == 0) { whiteListedNodes.insert(nodeChild); } }
+            string degreeString = to_string(tl.parents[node].size()) + "x" + to_string(tl.children[node].size());
+            if (eliminateDegrees.contains(degreeString) && !whiteListedNodes.contains(node)) { 
+                degreeBannedCounts[degreeString]++; tl.disconnect(node, nodeChildren);
+                for (NodeID parentID : nodeParents) { tl.disconnect(parentID, {node}); tl.connect(parentID, nodeChildren); }
+                continue; }
+            savedNodes.push_back(node);
+        }
+        
+        // Iterate over all non-eliminated nodes and write to output
+        totalNodesOut += savedNodes.size();
+        for(NodeID node : savedNodes) {
+            vector<NodeID> nodeChildren = tl.children[node];
+            writeBinaryInt(outNodesStream, node);
+            writeBinaryVector(outChildrenStream, nodeChildren);
+            writeBinaryInt(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
+
+        // Log all results
+        totalNodesRead += numNodesRead;
+        auto endTime = chrono::steady_clock::now(); auto elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
+        logRecordStream << elapsedTime << "\t" << totalNodesRead;
+        for (const string& degree : eliminateDegrees) { logRecordStream << "\t" << degreeBannedCounts[degree] <<
+        "\t" << static_cast<double>(100.0 * degreeBannedCounts[degree] / totalNodesRead) << "%" ; }
+        logRecordStream << "\t" << totalNodesOut << endl;
+    }
+    
+    // Add the final pointer and complete
+    writeBinaryInt(outPointersStream, curOutPointer);
+    logRecordStream << "*** RUN COMPLETED ***" << endl;
+}
