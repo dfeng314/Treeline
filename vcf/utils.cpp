@@ -50,20 +50,12 @@ function<int(int, int, MultisetID, MultisetID)> buildRankFunction(int k, int alp
     };
 }
 
-// The function to span Treeline's interface with IO, fully encode input-formatted multisets into an output-formatted Treeline DAG
-// given IO locations, a logging / reading buffer size, n, m, k, and alpha
-void encode(const IOMap& ioMap, string region = ".", bool unphased = false, int k = 300, int alpha = 40, int bufferSize = 1000) {
-
+// The function to read in a VCF and convert it to relatively lightweight Treeline input binaries
+// for the most runtime-efficient encoding downstream
+void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, int bufferSize = 1000) {
+    
     // TODO; IMPLEMENT UNPHASED SUPPORT
 
-    // Set up all log and output streams
-    ofstream logRecordStream(ioMap.at("log-record")); if (!logRecordStream) { throw runtime_error("Unable to open log file: " + ioMap.at("log-record")); }
-    ofstream outChildrenStream(ioMap.at("out-children"), ios::binary); if (!outChildrenStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-children")); }
-    ofstream outPointersStream(ioMap.at("out-pointers"), ios::binary); if (!outPointersStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-pointers")); }
-    ofstream outNodesStream(ioMap.at("out-nodes"), ios::binary); if (!outNodesStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-nodes")); }
-    ofstream outMappingStream(ioMap.at("out-mappings"), ios::binary); if (!outMappingStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-mappings")); }
-    ofstream outMetadataStream(ioMap.at("out-metadata")); if (!outMetadataStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-metadata")); }
-    
     // Set up and configure input VCF reader 
     bcf_srs_t* vcfReader = bcf_sr_init();
     if (!vcfReader) { throw std::runtime_error("Could not allocate HTSlib VCF reader"); }
@@ -71,23 +63,27 @@ void encode(const IOMap& ioMap, string region = ".", bool unphased = false, int 
     if (region != "." && bcf_sr_set_regions(vcfReader, region.c_str(), 0) != 0) { throw runtime_error("Failed to set region for VCF reader: " + region + " (e.g., \"chr1:0-2000000\")"); }
     if (bcf_sr_add_reader(vcfReader, ioMap.at("in-vcf").c_str()) != 1) { throw runtime_error("Failed to add VCF reader for file: " + ioMap.at("in-vcf")); }
 
+    // Set up all log and output streams
+    ofstream logRecordStream(ioMap.at("log-record")); if (!logRecordStream) { throw runtime_error("Unable to open log file: " + ioMap.at("log-record")); }
+    ofstream outCarriersStream(ioMap.at("out-carriers"), ios::binary); if (!outCarriersStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-carriers")); }
+    ofstream outPointersStream(ioMap.at("out-pointers"), ios::binary); if (!outPointersStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-pointers")); }
+    ofstream outMetadataStream(ioMap.at("out-metadata"), ios::binary); if (!outMetadataStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-metadata")); }
+
     // Read the VCF header, get the number of samples/haplotypes, and write out to metadata
     bcf_hdr_t* vcfHeader = bcf_sr_get_header(vcfReader, 0);
     if (!vcfHeader) { bcf_sr_destroy(vcfReader); throw runtime_error("Could not read VCF header."); }
     const int n = bcf_hdr_nsamples(vcfHeader) * (unphased ? 1 : 2);
-    outMetadataStream << "HAPLOTYPES (n = " << n << "):\n";
+    outMetadataStream << n << " CARRIERS\n";
     for (int haplotype = 0; haplotype < bcf_hdr_nsamples(vcfHeader); haplotype++) { outMetadataStream << vcfHeader->samples[haplotype] << " 1\n"; outMetadataStream << vcfHeader->samples[haplotype] << " 2\n"; }
     outMetadataStream << "\nVARIANTS (CHR\tPOS\tREF\tALT):\n";
 
-    // Set up Treeline, the rank function, and logging
-    Treeline tl(n); int numTlNodes = n; int numTlEdges = 0; int numMultisetElements = 0; auto startTime = chrono::steady_clock::now(); 
-    function<int(int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID)> rankFunction = buildRankFunction(k, alpha);
-    logRecordStream << "ENCODING VCF WITH PARAMETERS: \n\tin-vcf = " << ioMap.at("in-vcf") << ",\n\tlog-record = " << ioMap.at("log-record") << "\n";
-    logRecordStream << "\tout-children = " << ioMap.at("out-children") << ",\n\tout-pointers = " << ioMap.at("out-pointers") << "\n";
-    logRecordStream << "\tout-nodes = " << ioMap.at("out-nodes") << ",\n\tout-mappings = " << ioMap.at("out-mappings") << ",\n\tout-metadata = " << ioMap.at("out-metadata") << "\n";
-    logRecordStream << "\tregion = \"" << region << "\", unphased = " << (unphased ? "true" : "false") << "\n\tn (samples/haplotypes) = " << n << "\n\tk = " << k << ", alpha = " << alpha << "\n\n";
+    // Start logging file
+    auto startTime = chrono::steady_clock::now(); 
+    logRecordStream << "INCONVERTING VCF WITH PARAMETERS: \n\tin-vcf = " << ioMap.at("in-vcf") << ",\n\tlog-record = " << ioMap.at("log-record") << "\n";
+    logRecordStream << "\tout-carriers = " << ioMap.at("out-carriers") << ",\n\tout-pointers = " << ioMap.at("out-pointers") << "\n";
+    logRecordStream << "\tout-metadata = " << ioMap.at("out-metadata") << "\tregion = \"" << region << "\", unphased = " << (unphased ? "true" : "false") << "\n\tn (samples/haplotypes) = " << n << "\n\n";
     logRecordStream << "*** STARTING RUN ***\n";
-    logRecordStream << "milliseconds \t multisetid \t nodes \t edges \t unencodedsize \t compression" << endl;
+    logRecordStream << "milliseconds \t multisetid" << endl;
 
     // Read variant records, unpacking each its variant carriers
     int curPointer = 0; MultisetID curMultisetID = 0; int32_t* genotypes = nullptr; int capacity = 0;
@@ -110,8 +106,55 @@ void encode(const IOMap& ioMap, string region = ".", bool unphased = false, int 
             multisets[allele - 1].push_back(haplotype);
         }
 
-        // Record each multiset into Treeline...
-        for (const vector<int>& multiset : multisets) {
+        // Write out each completed variant carrier multiset, logging progress if required
+        for (int allele = 1; allele <= numVariantAlleles; allele++) { 
+            writeBinaryVector(outCarriersStream, multisets[allele - 1]);
+            writeBinaryInt(outPointersStream, curPointer); curPointer += multisets[allele - 1].size();
+            
+            // Record logging information
+            if (curMultisetID % bufferSize == 0) {
+                auto endTime = chrono::steady_clock::now(); auto elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
+                logRecordStream << elapsedTime << "\t" << curMultisetID << endl; }
+            curMultisetID++;
+        }
+    }
+    writeBinaryInt(outPointersStream, curPointer);
+    logRecordStream << "*** RUN COMPLETED ***" << endl;
+}
+
+// The function to span Treeline's interface with IO, fully encode input-formatted multisets into an output-formatted Treeline DAG
+// given IO locations, a logging / reading buffer size, n, m, k, and alpha
+void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 1000) {
+
+    // Set up all input, log, and output streams
+    ifstream inCarriersStream(ioMap.at("in-carriers"), ios::binary); if (!inCarriersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-carriers")); }
+    ifstream inMetadata(ioMap.at("in-metadata")); if (!inMetadata) { throw runtime_error("Unable to open input file: " + ioMap.at("in-metadata")); }
+    ifstream inPointersStream(ioMap.at("in-pointers"), ios::binary); if (!inPointersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-pointers")); }
+    ofstream logRecordStream(ioMap.at("log-record")); if (!logRecordStream) { throw runtime_error("Unable to open log file: " + ioMap.at("log-record")); }
+    ofstream outChildrenStream(ioMap.at("out-children"), ios::binary); if (!outChildrenStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-children")); }
+    ofstream outPointersStream(ioMap.at("out-pointers"), ios::binary); if (!outPointersStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-pointers")); }
+    ofstream outNodesStream(ioMap.at("out-nodes"), ios::binary); if (!outNodesStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-nodes")); }
+    ofstream outMappingStream(ioMap.at("out-mappings"), ios::binary); if (!outMappingStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-mappings")); }
+    
+    // Set up Treeline, the rank function, and logging
+    int n; inMetadata >> n; 
+    logRecordStream << "ENCODING VCF WITH PARAMETERS: \n\tin-carriers = " << ioMap.at("in-carriers") << ",\n\tin-metadata = " << ioMap.at("in-metadata") << ",\n\tin-pointers = " << ioMap.at("in-pointers") << ",\n\tlog-record = " << ioMap.at("log-record") << "\n";
+    logRecordStream << "\tout-children = " << ioMap.at("out-children") << ",\n\tout-pointers = " << ioMap.at("out-pointers") << ",\n\tout-nodes = " << ioMap.at("out-nodes") << ",\n\tout-mappings = " << ioMap.at("out-mappings") << "\n";
+    logRecordStream << "\tn (carriers) = " << n << ", k = " << k << ", alpha = " << alpha << "\n\n";
+    logRecordStream << "*** STARTING RUN ***\n";
+    logRecordStream << "milliseconds \t multisetid \t nodes \t edges \t unencodedsize \t compression" << endl;
+    Treeline tl(n); int numTlNodes = n; int numTlEdges = 0; int numMultisetElements = 0; auto startTime = chrono::steady_clock::now(); 
+    function<int(int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID)> rankFunction = buildRankFunction(k, alpha);
+
+    // Read buffer-sized lists of pointers
+    MultisetID curMultisetID = 0; int curPointer = 0; int curOutPointer = 0; inPointersStream.seekg(sizeof(int), ios::cur); int numNodesRead = -1;
+    while (numNodesRead != 0) {
+        vector<int> pointersRead(bufferSize); inPointersStream.read(reinterpret_cast<char*>(pointersRead.data()), bufferSize * sizeof(int));
+        numNodesRead = inPointersStream.gcount() / sizeof(int); pointersRead.resize(numNodesRead);
+
+        // Read each multiset's carriers, recording each into the Treeline...
+        for (int nextPointer : pointersRead) {
+            vector<int> multiset(nextPointer - curPointer); inCarriersStream.read(reinterpret_cast<char*>(multiset.data()), (nextPointer - curPointer) * sizeof(int)); curPointer = nextPointer;
             numMultisetElements += multiset.size();
             tl.recordMultiset(curMultisetID, multiset, rankFunction);
             if (curMultisetID < k) { curMultisetID++; continue; }
@@ -123,16 +166,17 @@ void encode(const IOMap& ioMap, string region = ".", bool unphased = false, int 
             for (const auto& [node, nodeChildren] : removedNodeChildren) {
                 writeBinaryInt(outNodesStream, node);
                 writeBinaryVector(outChildrenStream, nodeChildren);
-                writeBinaryInt(outPointersStream, curPointer); curPointer += nodeChildren.size(); }
+                writeBinaryInt(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
 
             // Record logging information
             if (curMultisetID % bufferSize == 0) {
                 auto endTime = chrono::steady_clock::now(); auto elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
                 logRecordStream << elapsedTime << "\t" << curMultisetID << "\t" << numTlNodes << "\t" << numTlEdges << "\t" << numMultisetElements << 
                 "\t" << static_cast<double>(100.0 * numTlEdges / numMultisetElements) << "%" << endl; }
-            curMultisetID++;
-        }}
-    
+            curMultisetID++;    
+        }
+    }
+
     // Remove and document the last k multisets
     for (MultisetID removedMultisetID = max(0, curMultisetID - k); removedMultisetID < curMultisetID; removedMultisetID++) {
         auto [removedNode, removedNodeChildren] = tl.removeMultiset(removedMultisetID);
@@ -141,10 +185,10 @@ void encode(const IOMap& ioMap, string region = ".", bool unphased = false, int 
         for (const auto& [node, nodeChildren] : removedNodeChildren) {
             writeBinaryInt(outNodesStream, node);
             writeBinaryVector(outChildrenStream, nodeChildren);
-            writeBinaryInt(outPointersStream, curPointer); curPointer += nodeChildren.size(); }}
+            writeBinaryInt(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }}
 
     // Detail all trivial leaf children pointers and IDs
-    writeBinaryVector(outPointersStream, vector<int>(n + 1, curPointer));
+    writeBinaryVector(outPointersStream, vector<int>(n + 1, curOutPointer));
     vector<int> leafIDs; leafIDs.reserve(n); for (int i = 0; i < n; i++) { leafIDs.push_back(i); }
     writeBinaryVector(outNodesStream, leafIDs);
 
