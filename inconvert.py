@@ -10,10 +10,10 @@ def main(argv = None):
 
     # Formalize and parse all inputs
     parser = argparse.ArgumentParser(description = ( \
-        "Efficiently convert a vcf to a sparse set of carriers across a set of variants with metadata, " + \
+        "Efficiently convert a vcf to sparse carrier multisets across a set of variants with metadata, " + \
         "writing ouputs, runtime, logs, and memory usage to one directory."), \
         formatter_class = argparse.ArgumentDefaultsHelpFormatter)
-    parser.add_argument("--vcf", type = str, required = True, \
+    parser.add_argument("--in-vcf", type = str, required = True, \
         help = "Path to input VCF file containing SNP Variant carrier data.")
     parser.add_argument("--outdir", type = str, required = True, \
         help = "Directory for all output, runtime, logs, and memory usage files.")
@@ -27,17 +27,16 @@ def main(argv = None):
         help = "Frequency of input carrier sets to log.")
     args = parser.parse_args(argv)
 
-    # Create output directory and get the Treeline directory Path
+    # Create output directory and get the Treeline directory path
     os.makedirs(args.outdir, exist_ok = True)
     treelinePath = str(Path(__file__).resolve().parent)
 
     # Set up and run C++'s excutable command, wrapped in memory profiling
-    tlInconvertCommand = treelinePath + "/process/inconvert " + (args.vcf) + " " + \
+    tlInconvertCommand = treelinePath + "/process/inconvert " + \
+        (args.in_vcf) + " " + str(args.region) + " " + \
         (args.outdir + "/log.txt") + " " + \
-        (args.outdir + "/carriers.bin") + " " + (args.outdir + "/pointers.bin") + " " + \
-        (args.outdir + "/metadata.txt") + " " + \
-        str(args.region) + " " + str((int)(args.unphased)) + " " + \
-        str(args.bufferSize)
+        (args.outdir + "/carriers.bin") + " " + (args.outdir + "/metadata.txt") + " " + (args.outdir + "/pointers.bin") + " " + \
+        str((int)(args.unphased)) + " " + str(args.bufferSize)
     fullCommand = treelinePath + "/core/memprof.sh \"" + tlInconvertCommand + "\" " + (args.outdir + "/memory.txt")
     print("Running command: " + fullCommand)
     os.system(fullCommand)

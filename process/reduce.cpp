@@ -15,17 +15,16 @@ int main(int argc, char** argv) {
     // Parse all inputs
     if (argc < 11) {
         cout << "Usage: ./reduce \\ \n";
-        cout << "\t <in-children> <in-mappings> <in-nodes> <in-pointers> \\ \n";
-        cout << "\t <log-record-path> \\ \n";
-        cout << "\t <out-children> <out-mappings> <out-nodes> <out-pointers> \\ \n";
-        cout << "\t <banned-degrees> <buffer-size> \\ \n";
+        cout << "\t (1-4) <in-children> <in-mappings> <in-nodes> <in-pointers> \\ \n";
+        cout << "\t (5) <log> \\ \n";
+        cout << "\t (6-9) <out-children> <out-mappings> <out-nodes> <out-pointers> \\ \n";
+        cout << "\t (10-11) <banned-degrees> <buffer-size> \\ \n";
         return 1; }
     IOMap ioMap = {
         {"in-children", argv[1]}, {"in-mappings", argv[2]}, {"in-nodes", argv[3]}, {"in-pointers", argv[4]},
-        {"log-record", argv[5]},
+        {"log", argv[5]},
         {"out-children", argv[6]}, {"out-mappings", argv[7]}, {"out-nodes", argv[8]}, {"out-pointers", argv[9]}};
-    unordered_set<string> bannedDegrees = parseDegreeString(argv[10]);
-    int bufferSize = stoi(argv[11]);
+    unordered_set<string> bannedDegrees = parseDegreeString(argv[10]); int bufferSize = stoi(argv[11]);
 
     // Encode into Treeline output
     reduce(ioMap, bannedDegrees, bufferSize);

@@ -4,8 +4,8 @@ import argparse
 import os
 from pathlib import Path
 
-# A Python wrapper that cleanly spans Treeline's C++ interface with IO, setting up required output directories,
-# defaulting to simple parameters if needed, running the C++ encoding executable, and profiling memory
+# A Python wrapper that cleanly spans Treeline's C++ interface with IO, removing unnecessary nodes,
+# reading from raw Treeline output, profiling memory
 def main(argv = None):
 
     # Formalize and parse all inputs
@@ -14,7 +14,7 @@ def main(argv = None):
         "ouputs, runtime, logs, and memory usage to one directory."), \
         formatter_class = argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument("--indir", type = str, required = True, \
-        help = "Path to input VCF file containing SNP Variant carrier data.")
+        help = "Path to input directory containing raw Treeline output.")
     parser.add_argument("--outdir", type = str, required = True, \
         help = "Directory for all output, runtime, logs, and memory usage files.")
     
@@ -31,11 +31,9 @@ def main(argv = None):
 
     # Set up and run C++'s excutable command, wrapped in memory profiling
     tlEncodeCommand = treelinePath + "/process/reduce " + \
-        (args.indir + "/children.bin") + " " + (args.indir + "/mappings.bin") + " " + \
-        (args.indir + "/nodes.bin") + " " + (args.indir + "/pointers.bin") + " " + \
+        (args.indir + "/children.bin") + " " + (args.indir + "/mappings.bin") + " " + (args.indir + "/nodes.bin") + " " + (args.indir + "/pointers.bin") + " " + \
         (args.outdir + "/log.txt") + " " + \
-        (args.outdir + "/children.bin") + " " + (args.outdir + "/mappings.bin") + " " + \
-        (args.outdir + "/nodes.bin") + " " + (args.outdir + "/pointers.bin") + " " + \
+        (args.outdir + "/children.bin") + " " + (args.outdir + "/mappings.bin") + " " + (args.outdir + "/nodes.bin") + " " + (args.outdir + "/pointers.bin") + " " + \
         (args.banned_degrees) + " " + str(args.bufferSize)
     fullCommand = treelinePath + "/core/memprof.sh \"" + tlEncodeCommand + "\" " + (args.outdir + "/memory.txt")
     print("Running command: " + fullCommand)
