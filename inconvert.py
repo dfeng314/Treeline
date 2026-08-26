@@ -13,32 +13,32 @@ def main(argv = None):
         "Efficiently convert a vcf to a sparse set of carriers across a set of variants with metadata, " + \
         "writing ouputs, runtime, logs, and memory usage to one directory."), \
         formatter_class = argparse.ArgumentDefaultsHelpFormatter)
-    parser.add_argument("--input-vcf", metavar = "", type = str, required = True, \
+    parser.add_argument("--vcf", type = str, required = True, \
         help = "Path to input VCF file containing SNP Variant carrier data.")
-    parser.add_argument("--dir", metavar = "", type = str, required = True, \
+    parser.add_argument("--outdir", type = str, required = True, \
         help = "Directory for all output, runtime, logs, and memory usage files.")
     
     # Add all optional parameters
-    parser.add_argument("-region", metavar = "", type = str, default = ".", \
+    parser.add_argument("-region", type = str, default = ".", \
         help = "Genomic region to encode (e.g., \"chr1:0-2000000\").")
     parser.add_argument("-unphased", action = "store_true", \
         help = "Indicator for if the input VCF file contains unphased genotype data.")
-    parser.add_argument("-bufferSize", metavar = "", type = int, default = 1000, \
+    parser.add_argument("-bufferSize", type = int, default = 1000, \
         help = "Frequency of input carrier sets to log.")
     args = parser.parse_args(argv)
 
     # Create output directory and get the Treeline directory Path
-    os.makedirs(args.dir, exist_ok = True)
-    treelineVcfPath = str(Path(__file__).resolve().parent)
+    os.makedirs(args.outdir, exist_ok = True)
+    treelinePath = str(Path(__file__).resolve().parent)
 
     # Set up and run C++'s excutable command, wrapped in memory profiling
-    tlInconvertCommand = treelineVcfPath + "/inconvert " + (args.input_vcf) + " " + \
-        (args.dir + "/log-encode-record.txt") + " " + \
-        (args.dir + "/out-carriers.bin") + " " + (args.dir + "/out-pointers.bin") + " " + \
-        (args.dir + "/out-metadata.txt") + " " + \
+    tlInconvertCommand = treelinePath + "/process/inconvert " + (args.vcf) + " " + \
+        (args.outdir + "/log.txt") + " " + \
+        (args.outdir + "/carriers.bin") + " " + (args.outdir + "/pointers.bin") + " " + \
+        (args.outdir + "/metadata.txt") + " " + \
         str(args.region) + " " + str((int)(args.unphased)) + " " + \
         str(args.bufferSize)
-    fullCommand = treelineVcfPath + "/../core/memprof.sh \"" + tlInconvertCommand + "\" " + (args.dir + "/log-inconvert-memory.txt")
+    fullCommand = treelinePath + "/core/memprof.sh \"" + tlInconvertCommand + "\" " + (args.outdir + "/memory.txt")
     print("Running command: " + fullCommand)
     os.system(fullCommand)
 

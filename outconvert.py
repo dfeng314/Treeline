@@ -16,57 +16,57 @@ def main(argv = None):
         "Efficiently reindex Treeline's nodes across output files, " + \
         "compiling all binary outputs into a CSC matrix and SNP mappings in one directory."), \
         formatter_class = argparse.ArgumentDefaultsHelpFormatter)
-    parser.add_argument("--indir", metavar = "", type = str, required = True, \
+    parser.add_argument("--indir", type = str, required = True, \
         help = "Directory containing Treeline output.")
-    parser.add_argument("--outdir", metavar = "", type = str, required = True, \
+    parser.add_argument("--outdir", type = str, required = True, \
         help = "Directory for all output, runtime, logs, and memory usage files.")
     
     # Add all optional parameters to manage self-profiling and explicit I/O locations
-    parser.add_argument("-skip-memory", action = "store_true", \
-        help = "Flag to re-run oneself with memory profiling.")
-    parser.add_argument("-explicit", action = "store_true", \
-        help = "Flag to explicitly use lower input/output flag locations.")
-    parser.add_argument("-bufferSize", metavar = "", type = int, default = 10000, \
+    parser.add_argument("-bufferSize", type = int, default = 10000, \
         help = "Size of children and mapping buffers during vectorized reindexing.")
+    parser.add_argument("-skip-memory", action = "store_true", \
+        help = argparse.SUPPRESS)
+    parser.add_argument("-explicit", action = "store_true", \
+        help = argparse.SUPPRESS)
 
-    parser.add_argument("-log-outconvert-record", metavar = "", type = str, default = ".", \
-        help = "File location of the outconverting log.")
-    parser.add_argument("-in-children", metavar = "", type = str, default = ".", \
-        help = "File location of Treeline children binary.")
-    parser.add_argument("-in-mappings", metavar = "", type = str, default = ".", \
-        help = "File location of Treeline mappings binary.")
-    parser.add_argument("-in-nodes", metavar = "", type = str, default = ".", \
-        help = "File location of Treeline nodes binary.")
-    parser.add_argument("-in-pointers", metavar = "", type = str, default = ".", \
-        help = "File location of Treeline pointers binary.")
+    parser.add_argument("-log-outconvert-record", type = str, default = ".", \
+        help = argparse.SUPPRESS)
+    parser.add_argument("-in-children", type = str, default = ".", \
+        help = argparse.SUPPRESS)
+    parser.add_argument("-in-mappings", type = str, default = ".", \
+        help = argparse.SUPPRESS)
+    parser.add_argument("-in-nodes", type = str, default = ".", \
+        help = argparse.SUPPRESS)
+    parser.add_argument("-in-pointers", type = str, default = ".", \
+        help = argparse.SUPPRESS)
     
-    parser.add_argument("-out-children", metavar = "", type = str, default = ".", \
-        help = "File location of reindexed Treeline children binary output.")
-    parser.add_argument("-out-mappings", metavar = "", type = str, default = ".", \
-        help = "File location of reindexed Treeline mappings binary output.")
-    parser.add_argument("-out-csc", metavar = "", type = str, default = ".", \
-        help = "File location of final Treeline CSC matrix output.")
+    parser.add_argument("-out-children", type = str, default = ".", \
+        help = argparse.SUPPRESS)
+    parser.add_argument("-out-mappings", type = str, default = ".", \
+        help = argparse.SUPPRESS)
+    parser.add_argument("-out-csc", type = str, default = ".", \
+        help = argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     # Create output directory and get the Treeline directory Path
     os.makedirs(args.outdir, exist_ok = True)
-    treelineVcfPath = str(Path(__file__).resolve().parent)
+    treelinePath = str(Path(__file__).resolve().parent)
 
     # Resolve all IO paths
     bufferSize = args.bufferSize
-    logRecordPath = args.log_outconvert_record if args.explicit else (args.outdir + "/log-outconvert-record.txt")
-    inChildrenPath, inMappingsPath = (args.in_children, args.in_mappings) if args.explicit else (args.indir + "/out-children.bin", args.indir + "/out-mappings.bin")
-    inNodesPath, inPointersPath = (args.in_nodes, args.in_pointers) if args.explicit else (args.indir + "/out-nodes.bin", args.indir + "/out-pointers.bin")
-    outChildrenPath, outMappingsPath, outCSCPath = (args.out_children, args.out_mappings, args.out_csc) if args.explicit else (args.outdir + "/out-children.bin", args.outdir + "/out-mappings.bin", args.outdir + "/out-csc.npz")
+    inChildrenPath, inMappingsPath = (args.in_children, args.in_mappings) if args.explicit else (args.indir + "/children.bin", args.indir + "/mappings.bin")
+    inNodesPath, inPointersPath = (args.in_nodes, args.in_pointers) if args.explicit else (args.indir + "/nodes.bin", args.indir + "/pointers.bin")
+    logRecordPath = args.log_outconvert_record if args.explicit else (args.outdir + "/record.txt")
+    outChildrenPath, outMappingsPath, outCSCPath = (args.out_children, args.out_mappings, args.out_csc) if args.explicit else (args.outdir + "/children.bin", args.outdir + "/mappings.bin", args.outdir + "/csc.npz")
 
     # If memory profiling is requested, re-run this script with the memory profiler
     if not args.skip_memory:
-        tlOutconvertCommand = "python " + treelineVcfPath + "/outconvert.py --indir . --outdir . -skip-memory -explicit -bufferSize " + str(bufferSize) + " " + \
+        tlOutconvertCommand = "python " + treelinePath + "/outconvert.py --indir . --outdir . -skip-memory -explicit -bufferSize " + str(bufferSize) + " " + \
             "-log-outconvert-record " + (logRecordPath) + " " + \
             "-in-children " + (inChildrenPath) + " -in-mappings " + (inMappingsPath) + " " + \
             "-in-nodes " + (inNodesPath) + " -in-pointers " + (inPointersPath) + " " + \
             "-out-children " + (outChildrenPath) + " -out-mappings " + (outMappingsPath) + " -out-csc " + (outCSCPath)
-        fullOutconvertCommand = treelineVcfPath + "/../core/memprof.sh \"" + tlOutconvertCommand + "\" " + (args.outdir + "/log-outconvert-memory.txt")
+        fullOutconvertCommand = treelinePath + "/core/memprof.sh \"" + tlOutconvertCommand + "\" " + (args.outdir + "/memory.txt")
         print("Running command: " + fullOutconvertCommand)
         os.system(fullOutconvertCommand)
         return
