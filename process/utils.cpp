@@ -154,7 +154,7 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
     ofstream outPointersStream(ioMap.at("out-pointers"), ios::binary); if (!outPointersStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-pointers")); }
     
     // Set up Treeline, the rank function, and logging
-    int n; inMetadata >> n;  int m = inPointersStream.tellg() / sizeof(int); inPointersStream.seekg(0, ios::beg);
+    int n; inMetadata >> n;  int m = (inPointersStream.tellg() / sizeof(int)) - 1; inPointersStream.seekg(0, ios::beg);
     logStream << "ENCODING MULTISETS WITH PARAMETERS:"
               << "\n\tin-carriers = " << ioMap.at("in-carriers") 
               << "\n\tin-metadata = " << ioMap.at("in-metadata") 

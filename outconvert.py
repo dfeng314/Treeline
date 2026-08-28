@@ -1,11 +1,12 @@
 
 # Make imports
 import argparse
+import mmap
 import os
 from pathlib import Path
 import time
 import numpy as np
-from scipy.sparse import csc_matrix, save_npz, load_npz
+import h5py
 
 # A Python script that cleanly reindexes Treeline nodes via efficient Numpy/C functions, 
 # compiling all binary outputs into a scipy CSC matrix and mappings file, profiling memory
@@ -36,11 +37,7 @@ def main(argv = None):
         help = argparse.SUPPRESS)
     parser.add_argument("-log", type = str, default = ".", \
         help = argparse.SUPPRESS)
-    parser.add_argument("-out-children", type = str, default = ".", \
-        help = argparse.SUPPRESS)
-    parser.add_argument("-out-csc", type = str, default = ".", \
-        help = argparse.SUPPRESS)
-    parser.add_argument("-out-mappings", type = str, default = ".", \
+    parser.add_argument("-out-h5", type = str, default = ".", \
         help = argparse.SUPPRESS)
     parser.add_argument("-bufferSize", type = int, default = 10000, \
         help = "Size of children and mapping buffers during vectorized reindexing.")
@@ -59,14 +56,14 @@ def main(argv = None):
         args.indir + "/nodes.bin", \
         args.indir + "/pointers.bin")
     logPath = args.log if args.explicit else (args.outdir + "/log.txt")
-    outChildrenPath, outMappingsPath, outCSCPath = (args.out_children, args.out_mappings, args.out_csc) if args.explicit else (args.outdir + "/children.bin", args.outdir + "/mappings.bin", args.outdir + "/csc.npz")
+    outH5Path = args.out_h5 if args.explicit else (args.outdir + "/out-h5.h5")
 
     # If memory profiling is requested, re-run this script with the memory profiler
     if not args.skip_memory:
         tlOutconvertCommand = "python " + treelinePath + "/outconvert.py --indir . --outdir . -skip-memory -explicit " + \
             "-in-children " + (inChildrenPath) + " -in-mappings " + (inMappingsPath) + " -in-nodes " + (inNodesPath) + " -in-pointers " + (inPointersPath) + " " + \
             "-log " + (logPath) + " " + \
-            "-out-children " + (outChildrenPath) + " -out-csc " + (outCSCPath) + " -out-mappings " + (outMappingsPath) + " " + \
+            "-out-h5 " + (outH5Path) + " " + \
             "-bufferSize " + str(bufferSize)
         fullOutconvertCommand = treelinePath + "/core/memprof.sh \"" + tlOutconvertCommand + "\" " + (args.outdir + "/memory.txt")
         print("Running command: " + fullOutconvertCommand)
@@ -76,15 +73,17 @@ def main(argv = None):
     # Otherwise, set up time tracking / main logging and read in all binaries
     startTime = time.monotonic()
     logFile = open(logPath, "w")
-    childrenArr = np.fromfile(inChildrenPath, dtype = np.int32)
-    mappingArr = np.fromfile(inMappingsPath, dtype = np.int32)
+    childrenArr = np.memmap(inChildrenPath, dtype = np.int32, mode = "r")
+    mappingArr = np.memmap(inMappingsPath, dtype = np.int32, mode = "r")
     nodesArr = np.fromfile(inNodesPath, dtype = np.int32)
-    pointersArr = np.fromfile(inPointersPath, dtype = np.int32)
-    numNodes, numChildren, m = nodesArr.size, childrenArr.size, mappingArr.size
+    pointersArr = np.memmap(inPointersPath, dtype = np.int32, mode = "r")
+    n, m, numNodes, numChildren = nodesArr[0], mappingArr.size, nodesArr.size, childrenArr.size
 
-    # Derive the reindexed node ordering
-    invertedNodeOrder = np.empty(int(np.max(nodesArr)) + 1)
-    invertedNodeOrder[nodesArr] = np.arange(nodesArr.size, dtype = np.int32)
+    # Design a helper function to log a timmed message
+    def logTimedMessage(logFile, startTime, message):
+        endTime = round((time.monotonic() - startTime) * 1000)
+        logFile.write((str)(endTime) + "\t" + message + "\n")
+        logFile.flush()
 
     # Complete main logging
     logFile.write("OUTCONVERTING TREELINE OUTPUT WITH PARAMETERS:")
@@ -93,52 +92,65 @@ def main(argv = None):
     logFile.write("\n\tin-nodes: " + inNodesPath)
     logFile.write("\n\tin-pointers: " + inPointersPath)
     logFile.write("\n\tlog: " + logPath)
-    logFile.write("\n\tout-children: " + outChildrenPath)
-    logFile.write("\n\tout-csc: " + outCSCPath)
-    logFile.write("\n\tout-mappings: " + outMappingsPath)
+    logFile.write("\n\tout-h5: " + outH5Path)
+    logFile.write("\n\tn: " + str(n) + " (derived from nodes)")
+    logFile.write("\n\tm: " + str(m) + " (multisets, derived from mapping)")
     logFile.write("\n\tnumNodes: " + str(numNodes) + " (derived from nodes)")
     logFile.write("\n\tnumChildren: " + str(numChildren) + " (derived from children)")
-    logFile.write("\n\tm: " + str(m) + " (multisets, derived from mapping)")
     logFile.write("\n\tbufferSize: " + str(bufferSize))
     logFile.write("\n\n*** STARTING RUN ***\nmilliseconds\tmessage\n")
-    endTime = round((time.monotonic() - startTime) * 1000)
-    logFile.write((str)(endTime) + "\tREAD BINARIES AND COMPUTED NODE REORDERING.\n")
-    logFile.flush()
+    logTimedMessage(logFile, startTime, "tREAD BINARIES.")
 
-    # Reindex and write out the children array
-    endTime = round((time.monotonic() - startTime) * 1000)
-    logFile.write((str)(endTime) + "\tREINDEXING CHILDREN ARRAY...\n")
-    logFile.flush()
-    childrenArrReindexed = np.memmap(outChildrenPath, dtype = np.int32, mode = "w+", shape = childrenArr.shape)
+    # Derive the reindexed node ordering
+    invertedNodeOrder = np.empty(int(np.max(nodesArr)) + 1)
+    invertedNodeOrder[nodesArr] = np.arange(nodesArr.size, dtype = np.int32)
+    logTimedMessage(logFile, startTime, "COMPUTED NODE REORDERING.")
+
+    # Set up the resulting h5 file, basic metadata, and buffer
+    h5File = h5py.File(outH5Path, "w")
+    h5File.attrs["n"], h5File.attrs["m"] = n, m
+    h5File.attrs["numNodes"], h5File.attrs["numChildren"] = numNodes, numChildren
+    bufferSpace = np.empty(min(bufferSize, numNodes, numChildren), dtype = np.int32)
+
+    # Set up indices, pointer, and mapping h5 datasets
+    h5Indices = h5File.create_dataset("indices", shape = (numChildren,),
+        dtype = np.int32, compression = "gzip",
+        shuffle = True, chunks = True)
+    h5Pointers = h5File.create_dataset("indptr", shape = (numNodes + 1,),
+        dtype = np.int32, compression = "gzip",
+        shuffle = True, chunks = True)
+    h5Mappings = h5File.create_dataset("mappings", shape = (m,),
+        dtype = np.int32, compression = "gzip",
+        shuffle = True, chunks = True)
+    logTimedMessage(logFile, startTime, "CREATED H5 DATASETS.")
+
+    # Reindex and write out the children array to h5 indices
+    intSize = np.dtype(np.int32).itemsize
+    logTimedMessage(logFile, startTime, "REINDEXING CHILDREN ARRAY INTO H5 INDICES...")
     for start in range(0, numChildren, bufferSize):
         end = min(start + bufferSize, numChildren)
-        np.take(invertedNodeOrder, childrenArr[start : end], out = childrenArrReindexed[start : end])
-        endTime = round((time.monotonic() - startTime) * 1000)
-        logFile.write((str)(endTime) + "\tReindexed " + (str)(end) + " children.\n")
-        logFile.flush()
-    childrenArrReindexed.flush()
+        np.take(invertedNodeOrder, childrenArr[start : end], out = bufferSpace[ : (end - start)])
+        h5Indices[start : end] = bufferSpace[ : (end - start)]
+        logTimedMessage(logFile, startTime, "Reindexed " + (str)(end) + " children.")
+        
+    # Write the pointer array to h5 pointers
+    logTimedMessage(logFile, startTime, "WRITING POINTER ARRAY TO H5 POINTERS...")
+    for start in range(0, numNodes + 1, bufferSize):
+        end = min(start + bufferSize, numNodes + 1)
+        h5Pointers[start : end] = pointersArr[start : end]
+        logTimedMessage(logFile, startTime, "Written " + (str)(end) + " pointers.")
 
     # Reindex and write out the mapping array
-    endTime = round((time.monotonic() - startTime) * 1000)
-    logFile.write((str)(endTime) + "\tREINDEXING MAPPING ARRAY...\n")
-    logFile.flush()
-    mappingArrReindexed = np.memmap(outMappingsPath, dtype = np.int32, mode = "w+", shape = mappingArr.shape)
+    logTimedMessage(logFile, startTime, "REINDEXING MAPPING ARRAY INTO H5 MAPPING...")
     for start in range(0, m, bufferSize):
         end = min(start + bufferSize, m)
-        np.take(invertedNodeOrder, mappingArr[start : end], out = mappingArrReindexed[start : end])
-        endTime = round((time.monotonic() - startTime) * 1000)
-        logFile.write((str)(endTime) + "\tReindexed " + (str)(end) + " mappings.\n")
-        logFile.flush()
-    mappingArrReindexed.flush()
+        np.take(invertedNodeOrder, mappingArr[start : end], out = bufferSpace[ : (end - start)])
+        h5Mappings[start : end] = bufferSpace[ : (end - start)]
+        logTimedMessage(logFile, startTime, "Reindexed " + (str)(end) + " mappings.")
 
-    # Derive the final CSC matrix and save
-    endTime = round((time.monotonic() - startTime) * 1000)
-    logFile.write((str)(endTime) + "\tCONSTRUCTING CSC MATRIX....\n")
-    logFile.flush()
-    finalCSCMatrix = csc_matrix((np.ones_like(childrenArr), childrenArrReindexed, pointersArr), shape = (numNodes, numNodes))
-    save_npz(outCSCPath, finalCSCMatrix)
-    endTime = round((time.monotonic() - startTime) * 1000)
-    logFile.write((str)(endTime) + "\tOUTPUTS SAVED; OUTCONVERT COMPLETE.\n")
+    # Complete the h5 file and return
+    h5File.close()
+    logTimedMessage(logFile, startTime, "OUTPUTS SAVED; OUTCONVERT COMPLETE.")
     logFile.write("*** ENDING RUN ***\n")
     logFile.flush()
 
