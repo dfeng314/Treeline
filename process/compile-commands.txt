@@ -1,20 +1,20 @@
 clear
-g++ -std=c++20 inconvert.cpp -o inconvert \
+g++ -std=c++20 -O2 inconvert.cpp -o inconvert \
   -I$CONDA_PREFIX/include \
   -L$CONDA_PREFIX/lib \
   -Wl,-rpath,$CONDA_PREFIX/lib \
   -lhts
-g++ -std=c++20 encode.cpp -o encode \
+g++ -std=c++20 -O2 encode.cpp -o encode \
   -I$CONDA_PREFIX/include \
   -L$CONDA_PREFIX/lib \
   -Wl,-rpath,$CONDA_PREFIX/lib \
   -lhts
-g++ -std=c++20 reduce.cpp -o reduce \
+g++ -std=c++20 -O2 reduce.cpp -o reduce \
   -I$CONDA_PREFIX/include \
   -L$CONDA_PREFIX/lib \
   -Wl,-rpath,$CONDA_PREFIX/lib \
   -lhts
-g++ -std=c++20 verify.cpp -o verify \
+g++ -std=c++20 -O2 verify.cpp -o verify \
   -I$CONDA_PREFIX/include \
   -L$CONDA_PREFIX/lib \
   -Wl,-rpath,$CONDA_PREFIX/lib \

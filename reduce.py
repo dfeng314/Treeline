@@ -19,7 +19,7 @@ def main(argv = None):
         help = "Directory for all output, runtime, logs, and memory usage files.")
     
     # Add all optional parameters
-    parser.add_argument("-banned-degrees", type = str, default = "2x2", \
+    parser.add_argument("-banned-degrees", type = str, default = "2x2-2x3-3x2", \
         help = "Indegree-outdegree pairs to ban from Treeline output (e.g., 2x2-2x3).")
     parser.add_argument("-bufferSize", type = int, default = 10000, \
         help = "Frequency of input carrier sets to log.")
