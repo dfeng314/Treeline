@@ -338,7 +338,7 @@ void verify(const IOMap& ioMap, int bufferSize = 1000) {
 
     // Set up logging and reconstitute Treeline
     int n; inMetadata >> n; int numNodes = inNodesStream.tellg() / sizeof(int); inNodesStream.seekg(0, ios::beg);
-    int m = inCarrierPointersStream.tellg() / sizeof(int); inCarrierPointersStream.seekg(0, ios::beg);
+    int m = (inCarrierPointersStream.tellg() / sizeof(int)) - 1; inCarrierPointersStream.seekg(0, ios::beg);
     logStream << "VERIFYING TREELINE OUTPUT AGAINST INPUT WITH PARAMETERS:"
               << "\n\tin-carriers = " << ioMap.at("in-carriers") 
               << "\n\tin-metadata = " << ioMap.at("in-metadata") 
