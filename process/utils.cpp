@@ -174,10 +174,10 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
     function<int(int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID)> rankFunction = buildRankFunction(k, alpha);
 
     // Read buffer-sized lists of pointers
-    MultisetID curMultisetID = 0; int curPointer = 0; int curOutPointer = 0; inPointersStream.seekg(sizeof(int), ios::cur); int numNodesRead = -1;
-    while (numNodesRead != 0) {
+    MultisetID curMultisetID = 0; int curPointer = 0; int curOutPointer = 0; inPointersStream.seekg(sizeof(int), ios::cur); int numMultisetsRead = -1;
+    while (numMultisetsRead != 0) {
         vector<int> pointersRead(bufferSize); inPointersStream.read(reinterpret_cast<char*>(pointersRead.data()), bufferSize * sizeof(int));
-        numNodesRead = inPointersStream.gcount() / sizeof(int); pointersRead.resize(numNodesRead);
+        numMultisetsRead = inPointersStream.gcount() / sizeof(int); pointersRead.resize(numMultisetsRead);
 
         // Read each multiset's carriers, recording each into the Treeline...
         for (int nextPointer : pointersRead) {
@@ -278,6 +278,7 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
     while (numNodesRead != 0) {
         vector<int> nodesRead(bufferSize); inNodesStream.read(reinterpret_cast<char*>(nodesRead.data()), bufferSize * sizeof(int));
         numNodesRead = inNodesStream.gcount() / sizeof(int); nodesRead.resize(numNodesRead);
+        if (numNodesRead == 0) { break; }
         Treeline tl = Treeline(n); vector<NodeID> savedNodes; savedNodes.reserve(numNodesRead);
 
         // Read all nodes' children to reconstruct a Treeline on the partition
@@ -320,4 +321,101 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
     // Add the final pointer and complete
     writeBinaryInt(outPointersStream, curOutPointer);
     logStream << "*** RUN COMPLETED ***" << endl;
+}
+
+// A function to verify Treeline output against carrier inputs, spanning Treeline's interface with IO 
+void verify(const IOMap& ioMap, int bufferSize = 1000) {
+
+    // Set up all input and log streams
+    ifstream inCarriersStream(ioMap.at("in-carriers"), ios::binary); if (!inCarriersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-carriers")); }
+    ifstream inMetadata(ioMap.at("in-metadata")); if (!inMetadata) { throw runtime_error("Unable to open input file: " + ioMap.at("in-metadata")); }
+    ifstream inCarrierPointersStream(ioMap.at("in-carrier-pointers"), ios::binary | ios::ate); if (!inCarrierPointersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-carrier-pointers")); }
+    ifstream inChildrenStream(ioMap.at("in-children"), ios::binary); if (!inChildrenStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-children")); }
+    ifstream inMappingStream(ioMap.at("in-mappings"), ios::binary); if (!inMappingStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-mappings")); }
+    ifstream inNodesStream(ioMap.at("in-nodes"), ios::binary | ios::ate); if (!inNodesStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-nodes")); }
+    ifstream inChildrenPointersStream(ioMap.at("in-children-pointers"), ios::binary); if (!inChildrenPointersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-children-pointers")); }
+    ofstream logStream(ioMap.at("log")); if (!logStream) { throw runtime_error("Unable to open log file: " + ioMap.at("log")); }
+
+    // Set up logging and reconstitute Treeline
+    int n; inMetadata >> n; int numNodes = inNodesStream.tellg() / sizeof(int); inNodesStream.seekg(0, ios::beg);
+    int m = inCarrierPointersStream.tellg() / sizeof(int); inCarrierPointersStream.seekg(0, ios::beg);
+    logStream << "VERIFYING TREELINE OUTPUT AGAINST INPUT WITH PARAMETERS:"
+              << "\n\tin-carriers = " << ioMap.at("in-carriers") 
+              << "\n\tin-metadata = " << ioMap.at("in-metadata") 
+              << "\n\tin-carrier-pointers = " << ioMap.at("in-carrier-pointers")
+              << "\n\tin-children = " << ioMap.at("in-children") 
+              << "\n\tin-mappings = " << ioMap.at("in-mappings") 
+              << "\n\tin-nodes = " << ioMap.at("in-nodes") 
+              << "\n\tin-children-pointers = " << ioMap.at("in-children-pointers")
+              << "\n\tlog = " << ioMap.at("log")
+              << "\n\tbufferSize = " << bufferSize
+              << "\n\tn = " << n << " (carriers, derived from metadata)"
+              << "\n\tnumNodes = " << numNodes << " (nodes, derived from nodes)"
+              << "\n\tm = " << m << " (multisets, derived from carrier pointers)""\n\n";
+    logStream << "*** STARTING RUN ***"
+              << "\nmilliseconds \t message" << endl;
+    Treeline tl(n); auto startTime = chrono::steady_clock::now();
+    logTimedMessage(logStream, startTime, "RECONSTITUING TREELINE NODES...");
+
+    // Read buffer-sized lists of node IDs, pushing children connections into the Treeline and logging
+    int curChildrenPointer = 0; inChildrenPointersStream.seekg(sizeof(int), ios::cur); int numNodesRead = -1; int totalNodes = 0;
+    while (numNodesRead != 0) {
+        vector<int> nodesRead(bufferSize); inNodesStream.read(reinterpret_cast<char*>(nodesRead.data()), bufferSize * sizeof(int));
+        numNodesRead = inNodesStream.gcount() / sizeof(int); nodesRead.resize(numNodesRead);
+        if (numNodesRead == 0) { break; }
+
+        // Read each node's children, reconstructing the Treeline
+        for (NodeID node : nodesRead) {
+            int nextChildrenPointer; inChildrenPointersStream.read(reinterpret_cast<char*>(&nextChildrenPointer), sizeof(int));
+            vector<int> nodeChildren(nextChildrenPointer - curChildrenPointer); inChildrenStream.read(reinterpret_cast<char*>(nodeChildren.data()), (nextChildrenPointer - curChildrenPointer) * sizeof(int)); curChildrenPointer = nextChildrenPointer;
+            tl.addNode(node, nodeChildren); }
+        totalNodes += numNodesRead;
+        logTimedMessage(logStream, startTime, "Reconstituted " + to_string(totalNodes) + " nodes."); }
+    logTimedMessage(logStream, startTime, "RECONSTITUING TREELINE MULTISET MAPPINGS...");
+
+    // Read buffer-sized lists of multiset-to-node mappings, pushing them into the Treeline, and logging
+    MultisetID curMultisetID = 0; int multisetMappingsRead = -1;
+    while (multisetMappingsRead != 0) {
+        vector<int> mappingsRead(bufferSize); inMappingStream.read(reinterpret_cast<char*>(mappingsRead.data()), bufferSize * sizeof(int));
+        multisetMappingsRead = inMappingStream.gcount() / sizeof(int); mappingsRead.resize(multisetMappingsRead);
+        if (multisetMappingsRead == 0) { break; }
+        for (NodeID mappedNode : mappingsRead) { tl.multisetMapping[curMultisetID] = mappedNode; curMultisetID++; }
+        logTimedMessage(logStream, startTime, "Reconstituted multiset mapping 0 to " + to_string(curMultisetID - 1) + "."); }
+    logTimedMessage(logStream, startTime, "TREELINE RECONSTITUTED. VERIFYING MULTISETS...");
+
+    // Read buffer-sized lists of input carrier multisets, verifying the Treeline agaisnt each 
+    int curCarrierPointer = 0; inCarrierPointersStream.seekg(sizeof(int), ios::cur); int numMultisetsRead = -1; curMultisetID = 0;
+    while (numMultisetsRead != 0) {
+        vector<int> carrierPointersRead(bufferSize); inCarrierPointersStream.read(reinterpret_cast<char*>(carrierPointersRead.data()), bufferSize * sizeof(int));
+        numMultisetsRead = inCarrierPointersStream.gcount() / sizeof(int); carrierPointersRead.resize(numMultisetsRead);
+        if (numMultisetsRead == 0) { break; }
+
+        // Record all multiset IDs and the input multisetID-to-carriers map 
+        vector<MultisetID> multisetIDsToCheck; multisetIDsToCheck.reserve(numMultisetsRead); map<MultisetID, vector<int>> inputMultisets;
+        for (int nextCarrierPointer : carrierPointersRead) {
+            vector<int> carriers(nextCarrierPointer - curCarrierPointer); 
+            inCarriersStream.read(reinterpret_cast<char*>(carriers.data()), (nextCarrierPointer - curCarrierPointer) * sizeof(int)); 
+            curCarrierPointer = nextCarrierPointer;
+            inputMultisets[curMultisetID] = carriers;
+            multisetIDsToCheck.push_back(curMultisetID); curMultisetID++; }
+
+        // Derive Treeline's unencoded multisets 
+        map<MultisetID, vector<int>> treelineMultisets = tl.getMultisets(multisetIDsToCheck);
+
+        // Verify each multiset
+        for (MultisetID multisetID : multisetIDsToCheck) {
+            vector<int>& inputMultiset = inputMultisets[multisetID]; sort(inputMultiset.begin(), inputMultiset.end());
+            vector<int>& treelineMultiset = treelineMultisets[multisetID]; sort(treelineMultiset.begin(), treelineMultiset.end());
+            bool multisetVerified = (inputMultiset.size() == treelineMultiset.size()) && (inputMultiset == treelineMultiset);
+            if (!multisetVerified) {
+                auto endTime = chrono::steady_clock::now(); auto elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
+                logTimedMessage(logStream, startTime, "ERROR FOUND ON SUBSET " + to_string(multisetID) + ".");
+                logStream << "Input multiset: (" << inputMultiset.size() << " / {" << stringVector(inputMultiset) << "})\n";
+                logStream << "Treeline-supplied multiset: (" << treelineMultiset.size() << " / {" << stringVector(treelineMultiset) << "})\n";
+                logStream << "*** ENDING RUN ON FAILURE ***\n";
+                return; }}
+        logTimedMessage(logStream, startTime, "Multiset 0 to " + to_string(curMultisetID) + " verified.");
+    }
+    logTimedMessage(logStream, startTime, "ALL SUBSETS VERIFIED; ENCODING VERIFIED.");
+    logStream << "*** ENDING RUN ON SUCCESS ***\n";
 }

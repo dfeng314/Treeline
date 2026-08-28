@@ -14,3 +14,8 @@ g++ -std=c++20 reduce.cpp -o reduce \
   -L$CONDA_PREFIX/lib \
   -Wl,-rpath,$CONDA_PREFIX/lib \
   -lhts
+g++ -std=c++20 verify.cpp -o verify \
+  -I$CONDA_PREFIX/include \
+  -L$CONDA_PREFIX/lib \
+  -Wl,-rpath,$CONDA_PREFIX/lib \
+  -lhts

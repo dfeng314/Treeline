@@ -15,9 +15,9 @@ int main(int argc, char** argv) {
     // Parse all inputs
     if (argc < 11) {
         cout << "Usage: ./reduce \\ \n";
-        cout << "\t (1-4) <in-children> <in-mappings> <in-nodes> <in-pointers> \\ \n";
+        cout << "\t (1-4) <input-children> <input-mappings> <input-nodes> <input-pointers> \\ \n";
         cout << "\t (5) <log> \\ \n";
-        cout << "\t (6-9) <out-children> <out-mappings> <out-nodes> <out-pointers> \\ \n";
+        cout << "\t (6-9) <output-children> <output-mappings> <output-nodes> <output-pointers> \\ \n";
         cout << "\t (10-11) <banned-degrees> <buffer-size> \\ \n";
         return 1; }
     IOMap ioMap = {
