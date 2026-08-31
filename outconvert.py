@@ -72,12 +72,14 @@ def main(argv = None):
 
     # Otherwise, set up time tracking / main logging and read in all binaries
     startTime = time.monotonic()
+    intSize = np.dtype(np.int32).itemsize
     logFile = open(logPath, "w")
-    childrenArr = np.memmap(inChildrenPath, dtype = np.int32, mode = "r")
-    mappingArr = np.memmap(inMappingsPath, dtype = np.int32, mode = "r")
+    childrenFile = open(inChildrenPath, "rb")
+    mappingsFile = open(inMappingsPath, "rb")
     nodesArr = np.fromfile(inNodesPath, dtype = np.int32)
-    pointersArr = np.memmap(inPointersPath, dtype = np.int32, mode = "r")
-    n, m, numNodes, numChildren = nodesArr[0], mappingArr.size, nodesArr.size, childrenArr.size
+    pointersFile = open(inPointersPath, "rb")
+    n, m = nodesArr[0], os.path.getsize(inMappingsPath) // intSize
+    numNodes, numChildren = nodesArr.size, os.path.getsize(inChildrenPath) // intSize
 
     # Design a helper function to log a timmed message
     def logTimedMessage(logFile, startTime, message):
@@ -99,7 +101,7 @@ def main(argv = None):
     logFile.write("\n\tnumChildren: " + str(numChildren) + " (derived from children)")
     logFile.write("\n\tbufferSize: " + str(bufferSize))
     logFile.write("\n\n*** STARTING RUN ***\nmilliseconds\tmessage\n")
-    logTimedMessage(logFile, startTime, "tREAD BINARIES.")
+    logTimedMessage(logFile, startTime, "READ BINARIES.")
 
     # Derive the reindexed node ordering
     invertedNodeOrder = np.empty(int(np.max(nodesArr)) + 1)
@@ -125,11 +127,11 @@ def main(argv = None):
     logTimedMessage(logFile, startTime, "CREATED H5 DATASETS.")
 
     # Reindex and write out the children array to h5 indices
-    intSize = np.dtype(np.int32).itemsize
     logTimedMessage(logFile, startTime, "REINDEXING CHILDREN ARRAY INTO H5 INDICES...")
     for start in range(0, numChildren, bufferSize):
         end = min(start + bufferSize, numChildren)
-        np.take(invertedNodeOrder, childrenArr[start : end], out = bufferSpace[ : (end - start)])
+        childrenSlice = np.fromfile(childrenFile, dtype = np.int32, count = bufferSize)
+        np.take(invertedNodeOrder, childrenSlice, out = bufferSpace[ : (end - start)])
         h5Indices[start : end] = bufferSpace[ : (end - start)]
         logTimedMessage(logFile, startTime, "Reindexed " + (str)(end) + " children.")
         
@@ -137,14 +139,16 @@ def main(argv = None):
     logTimedMessage(logFile, startTime, "WRITING POINTER ARRAY TO H5 POINTERS...")
     for start in range(0, numNodes + 1, bufferSize):
         end = min(start + bufferSize, numNodes + 1)
-        h5Pointers[start : end] = pointersArr[start : end]
+        pointersSlice = np.fromfile(pointersFile, dtype = np.int32, count = bufferSize)
+        h5Pointers[start : end] = pointersSlice
         logTimedMessage(logFile, startTime, "Written " + (str)(end) + " pointers.")
 
     # Reindex and write out the mapping array
     logTimedMessage(logFile, startTime, "REINDEXING MAPPING ARRAY INTO H5 MAPPING...")
     for start in range(0, m, bufferSize):
         end = min(start + bufferSize, m)
-        np.take(invertedNodeOrder, mappingArr[start : end], out = bufferSpace[ : (end - start)])
+        mappingSlice = np.fromfile(mappingsFile, dtype = np.int32, count = bufferSize)
+        np.take(invertedNodeOrder, mappingSlice, out = bufferSpace[ : (end - start)])
         h5Mappings[start : end] = bufferSpace[ : (end - start)]
         logTimedMessage(logFile, startTime, "Reindexed " + (str)(end) + " mappings.")
 
@@ -153,6 +157,10 @@ def main(argv = None):
     logTimedMessage(logFile, startTime, "OUTPUTS SAVED; OUTCONVERT COMPLETE.")
     logFile.write("*** ENDING RUN ***\n")
     logFile.flush()
+    logFile.close()
+    childrenFile.close()
+    mappingsFile.close()
+    pointersFile.close()
 
 # Drive the main function
 if __name__ == "__main__":

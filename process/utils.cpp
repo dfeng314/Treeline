@@ -61,10 +61,8 @@ function<int(int, int, MultisetID, MultisetID)> buildRankFunction(int k, int alp
 // for the most runtime-efficient encoding downstream
 void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, int bufferSize = 1000) {
     
-    // TODO; IMPLEMENT UNPHASED SUPPORT
-
-    // Set up and configure input VCF reader 
-    bcf_srs_t* vcfReader = bcf_sr_init();
+    // Start time and set up and configure input VCF reader 
+    auto startTime = chrono::steady_clock::now(); bcf_srs_t* vcfReader = bcf_sr_init();
     if (!vcfReader) { throw std::runtime_error("Could not allocate HTSlib VCF reader"); }
     if (bcf_sr_set_opt(vcfReader, BCF_SR_REQUIRE_IDX) != 0) { throw runtime_error("Failed to configure reader to require an index"); }
     if (region != "." && bcf_sr_set_regions(vcfReader, region.c_str(), 0) != 0) { throw runtime_error("Failed to set region for VCF reader: " + region + " (e.g., \"chr1:0-2000000\")"); }
@@ -76,16 +74,21 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
     ofstream outMetadataStream(ioMap.at("out-metadata"), ios::binary); if (!outMetadataStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-metadata")); }
     ofstream outPointersStream(ioMap.at("out-pointers"), ios::binary); if (!outPointersStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-pointers")); }
 
-    // Read the VCF header, get the number of samples/haplotypes, and write out to metadata
+    // Read the VCF header, get the number of carriers, and write out to metadata
     bcf_hdr_t* vcfHeader = bcf_sr_get_header(vcfReader, 0);
     if (!vcfHeader) { bcf_sr_destroy(vcfReader); throw runtime_error("Could not read VCF header."); }
     const int n = bcf_hdr_nsamples(vcfHeader) * (unphased ? 1 : 2);
     outMetadataStream << n << " CARRIERS\n";
-    for (int haplotype = 0; haplotype < bcf_hdr_nsamples(vcfHeader); haplotype++) { outMetadataStream << vcfHeader->samples[haplotype] << " 1\n"; outMetadataStream << vcfHeader->samples[haplotype] << " 2\n"; }
+    for (int sampleIndex = 0; sampleIndex < bcf_hdr_nsamples(vcfHeader); sampleIndex++) { 
+        string sample = vcfHeader->samples[sampleIndex];
+        if (!unphased) {
+            outMetadataStream << sample << " 1\n"; 
+            outMetadataStream << sample << " 2\n"; }
+        else { outMetadataStream << sample << "\n"; }
+    }
     outMetadataStream << "\nVARIANTS (CHR\tPOS\tREF\tALT):\n";
 
     // Start logging file
-    auto startTime = chrono::steady_clock::now(); 
     logStream << "INCONVERTING VCF WITH PARAMETERS:"
               << "\n\tin-vcf = " << ioMap.at("in-vcf")
               << "\n\tlog = " << ioMap.at("log")
@@ -114,11 +117,17 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
 
         // Derive multisets for each variant allele
         vector<vector<int>> multisets; for (int allele = 1; allele <= numVariantAlleles; allele++) { multisets.push_back({}); }
-        for (int haplotype = 0; haplotype < n; haplotype++) {
-            if (bcf_gt_is_missing(genotypes[haplotype])) { continue; }
-            int allele = bcf_gt_allele(genotypes[haplotype]);
-            if (allele == 0) { continue; }
-            multisets[allele - 1].push_back(haplotype);
+        if (!unphased) {
+            for (int haplotype = 0; haplotype < n; haplotype++) {
+                if (bcf_gt_is_missing(genotypes[haplotype])) { continue; }
+                int allele = bcf_gt_allele(genotypes[haplotype]);
+                if (allele == 0) { continue; }
+                multisets[allele - 1].push_back(haplotype); }
+        } else {
+            for (int sample = 0; sample < n; sample++) { for (int haplotype = 0; haplotype < 2; haplotype++) {
+                if (bcf_gt_is_missing(genotypes[2 * sample + haplotype])) { continue; }
+                int allele = bcf_gt_allele(genotypes[2 * sample + haplotype]); if (allele == 0) { continue; }
+                multisets[allele - 1].push_back(sample); }} 
         }
 
         // Write out each completed variant carrier multiset, logging progress if required
@@ -143,7 +152,8 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
 // given IO locations, a logging / reading buffer size, n, m, k, and alpha
 void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 1000) {
 
-    // Set up all input, log, and output streams
+    // Set up all timing, input, log, and output streams
+    auto startTime = chrono::steady_clock::now(); 
     ifstream inCarriersStream(ioMap.at("in-carriers"), ios::binary); if (!inCarriersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-carriers")); }
     ifstream inMetadata(ioMap.at("in-metadata")); if (!inMetadata) { throw runtime_error("Unable to open input file: " + ioMap.at("in-metadata")); }
     ifstream inPointersStream(ioMap.at("in-pointers"), ios::binary | ios::ate); if (!inPointersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-pointers")); }
@@ -170,7 +180,7 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
               << "\n\talpha = " << alpha << "\n\n";
     logStream << "*** STARTING RUN ***"
               << "\nmilliseconds \t multisetid \t nodes \t edges \t unencodedsize \t compression" << endl;
-    Treeline tl(n); int numTlNodes = n; int numTlEdges = 0; int numMultisetElements = 0; auto startTime = chrono::steady_clock::now(); 
+    Treeline tl(n); int numTlNodes = n; int numTlEdges = 0; int numMultisetElements = 0;
     function<int(int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID)> rankFunction = buildRankFunction(k, alpha);
 
     // Read buffer-sized lists of pointers
@@ -230,7 +240,8 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
 // The function to scan a set of Treeline output files, detect nodes of various indegrees / outdegrees, and eliminate them to new Treeline outputs
 void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = {"2x2"}, int bufferSize = 1000) {
 
-    // Set up all input, log, and output streams
+    // Set up all timing, input, log, and output streams
+    auto startTime = chrono::steady_clock::now(); 
     ifstream inChildrenStream(ioMap.at("in-children"), ios::binary); if (!inChildrenStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-children")); }
     ifstream inMappingStream(ioMap.at("in-mappings"), ios::binary | ios::ate); if (!inMappingStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-mappings")); }
     ifstream inNodesStream(ioMap.at("in-nodes"), ios::binary); if (!inNodesStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-nodes")); }
@@ -242,7 +253,6 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
     ofstream outPointersStream(ioMap.at("out-pointers"), ios::binary); if (!outPointersStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-pointers")); }
 
     // Start logging
-    auto startTime = chrono::steady_clock::now(); 
     int n; inNodesStream.read(reinterpret_cast<char*>(&n), sizeof(int)); inNodesStream.seekg(0, ios::beg);
     int m = inMappingStream.tellg() / sizeof(int); inMappingStream.seekg(0, ios::beg);
     logStream << "REDUCING TREELINE OUTPUT WITH PARAMETERS:"
@@ -287,9 +297,8 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
             vector<int> nodeChildren(nextPointer - curPointer); inChildrenStream.read(reinterpret_cast<char*>(nodeChildren.data()), (nextPointer - curPointer) * sizeof(int)); curPointer = nextPointer;
             tl.connect(node, nodeChildren); }
 
-        // Iterate over the parition's nodes in topological order, eliminating banned-degree, non-whitelisted nodes,
-        // whitelisting any nodes from future partitions whose parents would be locked in the current partition 
-        // (Children of this partition's nodes that were not enumerated here (no children available))
+        // Iterate over the parition's nodes in topological order, eliminating banned-degree, non-whitelisted nodes, whitelisting any nodes from future partitions whose 
+        // parents would be locked in the current partition (Children of this partition's nodes that were not enumerated here (no children available))
         for (NodeID node : nodesRead) {
             vector<NodeID> nodeChildren = tl.children[node]; vector<NodeID> nodeParents = tl.parents[node];
             for(NodeID nodeChild : nodeChildren) { if (tl.children[nodeChild].size() == 0) { whiteListedNodes.insert(nodeChild); } }
@@ -298,8 +307,7 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
                 degreeBannedCounts[degreeString]++; tl.disconnect(node, nodeChildren);
                 for (NodeID parentID : nodeParents) { tl.disconnect(parentID, {node}); tl.connect(parentID, nodeChildren); }
                 continue; }
-            savedNodes.push_back(node);
-        }
+            savedNodes.push_back(node); }
         
         // Iterate over all non-eliminated nodes and write to output
         totalNodesOut += savedNodes.size();
@@ -326,7 +334,8 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
 // A function to verify Treeline output against carrier inputs, spanning Treeline's interface with IO 
 void verify(const IOMap& ioMap, int bufferSize = 1000) {
 
-    // Set up all input and log streams
+    // Set up all timing, input and log streams
+    auto startTime = chrono::steady_clock::now();
     ifstream inCarriersStream(ioMap.at("in-carriers"), ios::binary); if (!inCarriersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-carriers")); }
     ifstream inMetadata(ioMap.at("in-metadata")); if (!inMetadata) { throw runtime_error("Unable to open input file: " + ioMap.at("in-metadata")); }
     ifstream inCarrierPointersStream(ioMap.at("in-carrier-pointers"), ios::binary | ios::ate); if (!inCarrierPointersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-carrier-pointers")); }
@@ -354,7 +363,7 @@ void verify(const IOMap& ioMap, int bufferSize = 1000) {
               << "\n\tm = " << m << " (multisets, derived from carrier pointers)""\n\n";
     logStream << "*** STARTING RUN ***"
               << "\nmilliseconds \t message" << endl;
-    Treeline tl(n); auto startTime = chrono::steady_clock::now();
+    Treeline tl(n);
     logTimedMessage(logStream, startTime, "RECONSTITUING TREELINE NODES...");
 
     // Read buffer-sized lists of node IDs, pushing children connections into the Treeline and logging
