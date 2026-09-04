@@ -108,12 +108,13 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
     while (bcf_sr_next_line(vcfReader)) {
         bcf1_t* vcfRecord = bcf_sr_get_line(vcfReader, 0);
         int numVariantAlleles = vcfRecord->n_allele - 1;
+        string refSeq = bcf_hdr_id2name(vcfHeader, vcfRecord->rid);
         bcf_unpack(vcfRecord, BCF_UN_STR);
         bcf_get_genotypes(vcfHeader, vcfRecord, &genotypes, &capacity);
 
         // Write out the variant's metadata per variant allele
         for (int allele = 1; allele <= numVariantAlleles; allele++) { 
-            outMetadataStream << bcf_hdr_id2name(vcfHeader, vcfRecord->rid) << "\t" << vcfRecord->pos << "\t" << vcfRecord->d.allele[0] << "\t" << vcfRecord->d.allele[allele] << "\n"; }
+            outMetadataStream << refSeq << "\t" << vcfRecord->pos << "\t" << vcfRecord->d.allele[0] << "\t" << vcfRecord->d.allele[allele] << "\n"; }
 
         // Derive multisets for each variant allele
         vector<vector<int>> multisets; for (int allele = 1; allele <= numVariantAlleles; allele++) { multisets.push_back({}); }
@@ -137,7 +138,7 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
             
             // Log information
             if (curMultisetID % bufferSize == 0) {
-                string message = "Inconverted " + to_string(curMultisetID) + " multisets.";
+                string message = "Inconverted " + to_string(curMultisetID) + " multisets (" + refSeq + ":" + to_string(vcfRecord->pos) + ").";
                 logTimedMessage(logStream, startTime, message); }
             curMultisetID++;
         }
@@ -154,6 +155,7 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
 
     // Set up all timing, input, log, and output streams
     auto startTime = chrono::steady_clock::now(); 
+    deque<int> unencodedSizeQueue;
     ifstream inCarriersStream(ioMap.at("in-carriers"), ios::binary); if (!inCarriersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-carriers")); }
     ifstream inMetadata(ioMap.at("in-metadata")); if (!inMetadata) { throw runtime_error("Unable to open input file: " + ioMap.at("in-metadata")); }
     ifstream inPointersStream(ioMap.at("in-pointers"), ios::binary | ios::ate); if (!inPointersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-pointers")); }
@@ -192,7 +194,7 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
         // Read each multiset's carriers, recording each into the Treeline...
         for (int nextPointer : pointersRead) {
             vector<int> multiset(nextPointer - curPointer); inCarriersStream.read(reinterpret_cast<char*>(multiset.data()), (nextPointer - curPointer) * sizeof(int)); curPointer = nextPointer;
-            numMultisetElements += multiset.size();
+            numMultisetElements += multiset.size(); if (curMultisetID % bufferSize == 0) { unencodedSizeQueue.push_back(numMultisetElements); }
             tl.recordMultiset(curMultisetID, multiset, rankFunction);
             if (curMultisetID < k) { curMultisetID++; continue; }
 
@@ -206,13 +208,13 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
                 writeBinaryInt(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
 
             // Record logging information
-            if (curMultisetID % bufferSize == 0) {
-                string message = to_string(curMultisetID) + "\t" + to_string(numTlNodes) + "\t" + to_string(numTlEdges) + "\t" + to_string(numMultisetElements);
-                message += "\t" + to_string(static_cast<double>(100.0 * numTlEdges / numMultisetElements)) + "%";
+            if (removedMultisetID % bufferSize == 0 && removedMultisetID > 0) {
+                int unencodedSize = unencodedSizeQueue.front(); unencodedSizeQueue.pop_front();
+                string message = to_string(removedMultisetID) + "\t" + to_string(numTlNodes) + "\t" + to_string(numTlEdges) + "\t" + to_string(unencodedSize);
+                message += "\t" + to_string(static_cast<double>(100.0 * numTlEdges / unencodedSize)) + "%";
                 logTimedMessage(logStream, startTime, message); }
             curMultisetID++;    
-        }
-    }
+        }}
 
     // Remove and document the last k multisets
     for (MultisetID removedMultisetID = max(0, curMultisetID - k); removedMultisetID < curMultisetID; removedMultisetID++) {
@@ -222,7 +224,15 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
         for (const auto& [node, nodeChildren] : removedNodeChildren) {
             writeBinaryInt(outNodesStream, node);
             writeBinaryVector(outChildrenStream, nodeChildren);
-            writeBinaryInt(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }}
+            writeBinaryInt(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
+
+        // Record logging information
+        if (removedMultisetID % bufferSize == 0) {
+            int unencodedSize = unencodedSizeQueue.front(); unencodedSizeQueue.pop_front();
+            string message = to_string(removedMultisetID) + "\t" + to_string(numTlNodes) + "\t" + to_string(numTlEdges) + "\t" + to_string(unencodedSize);
+            message += "\t" + to_string(static_cast<double>(100.0 * numTlEdges / unencodedSize)) + "%";
+            logTimedMessage(logStream, startTime, message); }
+    }
 
     // Detail all trivial leaf children pointers and IDs
     writeBinaryVector(outPointersStream, vector<int>(n + 1, curOutPointer));
@@ -301,9 +311,12 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
         // parents would be locked in the current partition (Children of this partition's nodes that were not enumerated here (no children available))
         for (NodeID node : nodesRead) {
             vector<NodeID> nodeChildren = tl.children[node]; vector<NodeID> nodeParents = tl.parents[node];
-            for(NodeID nodeChild : nodeChildren) { if (tl.children[nodeChild].size() == 0) { whiteListedNodes.insert(nodeChild); } }
+            for(NodeID nodeChild : nodeChildren) { if (tl.children[nodeChild].size() == 0) { whiteListedNodes.insert(nodeChild); }}
             string degreeString = to_string(tl.parents[node].size()) + "x" + to_string(tl.children[node].size());
-            if (eliminateDegrees.contains(degreeString) && !whiteListedNodes.contains(node)) { 
+
+            // If we're in the whitelist, remove it: we're guranteed to never need this recording again
+            bool inWhiteList = whiteListedNodes.erase(node);
+            if (eliminateDegrees.contains(degreeString) && !inWhiteList) {
                 degreeBannedCounts[degreeString]++; tl.disconnect(node, nodeChildren);
                 for (NodeID parentID : nodeParents) { tl.disconnect(parentID, {node}); tl.connect(parentID, nodeChildren); }
                 continue; }
