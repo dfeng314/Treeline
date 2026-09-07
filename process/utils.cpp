@@ -20,6 +20,7 @@ using namespace std;
 
 // Rename types for readability
 using IOMap = map<string, string>;
+using Pointer = long long;
 
 // A function to create a simple string representation of any arbitrary integer vector
 string stringVector(const vector<int>& intVector) {
@@ -35,9 +36,19 @@ void writeBinaryInt(ostream& outStream, int value) {
     outStream.write(reinterpret_cast<const char*>(&value), sizeof(int));
 }
 
+// A helper function to write a pointer to a binary output
+void writeBinaryPointer(ostream& outStream, Pointer value) {
+    outStream.write(reinterpret_cast<const char*>(&value), sizeof(Pointer));
+}
+
 // A helper function to write a vector of integers to a binary output
-void writeBinaryVector(ostream& outStream, const vector<int>& values) {        
+void writeBinaryIntVector(ostream& outStream, const vector<int>& values) {        
     outStream.write(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(int));
+}
+
+// A helper function to write a vector of pointers to a binary output
+void writeBinaryPointerVector(ostream& outStream, const vector<Pointer>& values) {        
+    outStream.write(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(Pointer));
 }
 
 // A helper function to log a millisecond-specific message 
@@ -104,7 +115,7 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
               << "\nmilliseconds \t message" << endl;
 
     // Read variant records, unpacking each its variant carriers
-    int curPointer = 0; MultisetID curMultisetID = 0; int32_t* genotypes = nullptr; int capacity = 0;
+    Pointer curPointer = 0; MultisetID curMultisetID = 0; int32_t* genotypes = nullptr; int capacity = 0;
     while (bcf_sr_next_line(vcfReader)) {
         bcf1_t* vcfRecord = bcf_sr_get_line(vcfReader, 0);
         int numVariantAlleles = vcfRecord->n_allele - 1;
@@ -133,8 +144,8 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
 
         // Write out each completed variant carrier multiset, logging progress if required
         for (int allele = 1; allele <= numVariantAlleles; allele++) { 
-            writeBinaryVector(outCarriersStream, multisets[allele - 1]);
-            writeBinaryInt(outPointersStream, curPointer); curPointer += multisets[allele - 1].size();
+            writeBinaryIntVector(outCarriersStream, multisets[allele - 1]);
+            writeBinaryPointer(outPointersStream, curPointer); curPointer += multisets[allele - 1].size();
             
             // Log information
             if (curMultisetID % bufferSize == 0) {
@@ -145,7 +156,7 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
     }
     string message = "Inconverted " + to_string(curMultisetID) + " multisets.";
     logTimedMessage(logStream, startTime, message);
-    writeBinaryInt(outPointersStream, curPointer);
+    writeBinaryPointer(outPointersStream, curPointer);
     logStream << "*** RUN COMPLETED ***" << endl;
 }
 
@@ -155,7 +166,7 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
 
     // Set up all timing, input, log, and output streams
     auto startTime = chrono::steady_clock::now(); 
-    deque<int> unencodedSizeQueue;
+    deque<Pointer> unencodedSizeQueue;
     ifstream inCarriersStream(ioMap.at("in-carriers"), ios::binary); if (!inCarriersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-carriers")); }
     ifstream inMetadata(ioMap.at("in-metadata")); if (!inMetadata) { throw runtime_error("Unable to open input file: " + ioMap.at("in-metadata")); }
     ifstream inPointersStream(ioMap.at("in-pointers"), ios::binary | ios::ate); if (!inPointersStream) { throw runtime_error("Unable to open input file: " + ioMap.at("in-pointers")); }
@@ -166,7 +177,7 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
     ofstream outPointersStream(ioMap.at("out-pointers"), ios::binary); if (!outPointersStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-pointers")); }
     
     // Set up Treeline, the rank function, and logging
-    int n; inMetadata >> n;  int m = (inPointersStream.tellg() / sizeof(int)) - 1; inPointersStream.seekg(0, ios::beg);
+    int n; inMetadata >> n; int m = (inPointersStream.tellg() / sizeof(Pointer)) - 1; inPointersStream.seekg(0, ios::beg);
     logStream << "ENCODING MULTISETS WITH PARAMETERS:"
               << "\n\tin-carriers = " << ioMap.at("in-carriers") 
               << "\n\tin-metadata = " << ioMap.at("in-metadata") 
@@ -182,19 +193,19 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
               << "\n\talpha = " << alpha << "\n\n";
     logStream << "*** STARTING RUN ***"
               << "\nmilliseconds \t multisetid \t nodes \t edges \t unencodedsize \t compression" << endl;
-    Treeline tl(n); int numTlNodes = n; int numTlEdges = 0; int numMultisetElements = 0;
+    Treeline tl(n); int numTlNodes = n; Pointer numTlEdges = 0; Pointer numMultisetElements = 0;
     function<int(int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID)> rankFunction = buildRankFunction(k, alpha);
 
     // Read buffer-sized lists of pointers
-    MultisetID curMultisetID = 0; int curPointer = 0; int curOutPointer = 0; inPointersStream.seekg(sizeof(int), ios::cur); int numMultisetsRead = -1;
+    MultisetID curMultisetID = 0; Pointer curPointer = 0; Pointer curOutPointer = 0; inPointersStream.seekg(sizeof(Pointer), ios::cur); int numMultisetsRead = -1;
     while (numMultisetsRead != 0) {
-        vector<int> pointersRead(bufferSize); inPointersStream.read(reinterpret_cast<char*>(pointersRead.data()), bufferSize * sizeof(int));
-        numMultisetsRead = inPointersStream.gcount() / sizeof(int); pointersRead.resize(numMultisetsRead);
+        vector<Pointer> pointersRead(bufferSize); inPointersStream.read(reinterpret_cast<char*>(pointersRead.data()), bufferSize * sizeof(Pointer));
+        numMultisetsRead = inPointersStream.gcount() / sizeof(Pointer); pointersRead.resize(numMultisetsRead);
 
         // Read each multiset's carriers, recording each into the Treeline...
-        for (int nextPointer : pointersRead) {
+        for (Pointer nextPointer : pointersRead) {
             vector<int> multiset(nextPointer - curPointer); inCarriersStream.read(reinterpret_cast<char*>(multiset.data()), (nextPointer - curPointer) * sizeof(int)); curPointer = nextPointer;
-            numMultisetElements += multiset.size(); if (curMultisetID % bufferSize == 0) { unencodedSizeQueue.push_back(numMultisetElements); }
+            numMultisetElements += multiset.size(); if (curMultisetID % bufferSize == 0 && curMultisetID > 0) { unencodedSizeQueue.push_back(numMultisetElements); }
             tl.recordMultiset(curMultisetID, multiset, rankFunction);
             if (curMultisetID < k) { curMultisetID++; continue; }
 
@@ -204,12 +215,12 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
             writeBinaryInt(outMappingStream, removedNode);
             for (const auto& [node, nodeChildren] : removedNodeChildren) {
                 writeBinaryInt(outNodesStream, node);
-                writeBinaryVector(outChildrenStream, nodeChildren);
-                writeBinaryInt(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
+                writeBinaryIntVector(outChildrenStream, nodeChildren);
+                writeBinaryPointer(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
 
             // Record logging information
             if (removedMultisetID % bufferSize == 0 && removedMultisetID > 0) {
-                int unencodedSize = unencodedSizeQueue.front(); unencodedSizeQueue.pop_front();
+                Pointer unencodedSize = unencodedSizeQueue.front(); unencodedSizeQueue.pop_front();
                 string message = to_string(removedMultisetID) + "\t" + to_string(numTlNodes) + "\t" + to_string(numTlEdges) + "\t" + to_string(unencodedSize);
                 message += "\t" + to_string(static_cast<double>(100.0 * numTlEdges / unencodedSize)) + "%";
                 logTimedMessage(logStream, startTime, message); }
@@ -223,21 +234,21 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
         writeBinaryInt(outMappingStream, removedNode);
         for (const auto& [node, nodeChildren] : removedNodeChildren) {
             writeBinaryInt(outNodesStream, node);
-            writeBinaryVector(outChildrenStream, nodeChildren);
-            writeBinaryInt(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
+            writeBinaryIntVector(outChildrenStream, nodeChildren);
+            writeBinaryPointer(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
 
         // Record logging information
         if (removedMultisetID % bufferSize == 0) {
-            int unencodedSize = unencodedSizeQueue.front(); unencodedSizeQueue.pop_front();
+            Pointer unencodedSize = unencodedSizeQueue.front(); unencodedSizeQueue.pop_front();
             string message = to_string(removedMultisetID) + "\t" + to_string(numTlNodes) + "\t" + to_string(numTlEdges) + "\t" + to_string(unencodedSize);
             message += "\t" + to_string(static_cast<double>(100.0 * numTlEdges / unencodedSize)) + "%";
             logTimedMessage(logStream, startTime, message); }
     }
 
     // Detail all trivial leaf children pointers and IDs
-    writeBinaryVector(outPointersStream, vector<int>(n + 1, curOutPointer));
+    writeBinaryPointerVector(outPointersStream, vector<Pointer>(n + 1, curOutPointer));
     vector<int> leafIDs; leafIDs.reserve(n); for (int i = 0; i < n; i++) { leafIDs.push_back(i); }
-    writeBinaryVector(outNodesStream, leafIDs);
+    writeBinaryIntVector(outNodesStream, leafIDs);
 
     // Record all final logging and return
     string message = to_string(curMultisetID) + "\t" + to_string(numTlNodes) + "\t" + to_string(numTlEdges) + "\t" + to_string(numMultisetElements);
@@ -291,10 +302,10 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
     // Read SNP-mapped nodes into the whitelist and directly write out mappings
     vector<int> mappingNodes(m); inMappingStream.read(reinterpret_cast<char*>(mappingNodes.data()), m * sizeof(int));
     unordered_set<int> whiteListedNodes(mappingNodes.begin(), mappingNodes.end());
-    writeBinaryVector(outMappingStream, mappingNodes);
+    writeBinaryIntVector(outMappingStream, mappingNodes);
 
     // Read buffer-sized lists of node IDs, initializing partition-specific Treelines
-    int curPointer = 0; int curOutPointer = 0; inPointersStream.seekg(sizeof(int), ios::cur); int numNodesRead = -1;
+    Pointer curPointer = 0; Pointer curOutPointer = 0; inPointersStream.seekg(sizeof(Pointer), ios::cur); int numNodesRead = -1;
     while (numNodesRead != 0) {
         vector<int> nodesRead(bufferSize); inNodesStream.read(reinterpret_cast<char*>(nodesRead.data()), bufferSize * sizeof(int));
         numNodesRead = inNodesStream.gcount() / sizeof(int); nodesRead.resize(numNodesRead);
@@ -303,7 +314,7 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
 
         // Read all nodes' children to reconstruct a Treeline on the partition
         for (NodeID node : nodesRead) {
-            int nextPointer; inPointersStream.read(reinterpret_cast<char*>(&nextPointer), sizeof(int));
+            Pointer nextPointer; inPointersStream.read(reinterpret_cast<char*>(&nextPointer), sizeof(Pointer));
             vector<int> nodeChildren(nextPointer - curPointer); inChildrenStream.read(reinterpret_cast<char*>(nodeChildren.data()), (nextPointer - curPointer) * sizeof(int)); curPointer = nextPointer;
             tl.connect(node, nodeChildren); }
 
@@ -327,8 +338,8 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
         for(NodeID node : savedNodes) {
             vector<NodeID> nodeChildren = tl.children[node];
             writeBinaryInt(outNodesStream, node);
-            writeBinaryVector(outChildrenStream, nodeChildren);
-            writeBinaryInt(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
+            writeBinaryIntVector(outChildrenStream, nodeChildren);
+            writeBinaryPointer(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
 
         // Log all results
         totalNodesRead += numNodesRead;
@@ -340,7 +351,7 @@ void reduce(const IOMap& ioMap, const unordered_set<string>& eliminateDegrees = 
     }
     
     // Add the final pointer and complete
-    writeBinaryInt(outPointersStream, curOutPointer);
+    writeBinaryPointer(outPointersStream, curOutPointer);
     logStream << "*** RUN COMPLETED ***" << endl;
 }
 
@@ -360,7 +371,7 @@ void verify(const IOMap& ioMap, int bufferSize = 1000) {
 
     // Set up logging and reconstitute Treeline
     int n; inMetadata >> n; int numNodes = inNodesStream.tellg() / sizeof(int); inNodesStream.seekg(0, ios::beg);
-    int m = (inCarrierPointersStream.tellg() / sizeof(int)) - 1; inCarrierPointersStream.seekg(0, ios::beg);
+    int m = (inCarrierPointersStream.tellg() / sizeof(Pointer)) - 1; inCarrierPointersStream.seekg(0, ios::beg);
     logStream << "VERIFYING TREELINE OUTPUT AGAINST INPUT WITH PARAMETERS:"
               << "\n\tin-carriers = " << ioMap.at("in-carriers") 
               << "\n\tin-metadata = " << ioMap.at("in-metadata") 
@@ -380,7 +391,7 @@ void verify(const IOMap& ioMap, int bufferSize = 1000) {
     logTimedMessage(logStream, startTime, "RECONSTITUING TREELINE NODES...");
 
     // Read buffer-sized lists of node IDs, pushing children connections into the Treeline and logging
-    int curChildrenPointer = 0; inChildrenPointersStream.seekg(sizeof(int), ios::cur); int numNodesRead = -1; int totalNodes = 0;
+    Pointer curChildrenPointer = 0; inChildrenPointersStream.seekg(sizeof(Pointer), ios::cur); int numNodesRead = -1; int totalNodes = 0;
     while (numNodesRead != 0) {
         vector<int> nodesRead(bufferSize); inNodesStream.read(reinterpret_cast<char*>(nodesRead.data()), bufferSize * sizeof(int));
         numNodesRead = inNodesStream.gcount() / sizeof(int); nodesRead.resize(numNodesRead);
@@ -388,7 +399,7 @@ void verify(const IOMap& ioMap, int bufferSize = 1000) {
 
         // Read each node's children, reconstructing the Treeline
         for (NodeID node : nodesRead) {
-            int nextChildrenPointer; inChildrenPointersStream.read(reinterpret_cast<char*>(&nextChildrenPointer), sizeof(int));
+            Pointer nextChildrenPointer; inChildrenPointersStream.read(reinterpret_cast<char*>(&nextChildrenPointer), sizeof(Pointer));
             vector<int> nodeChildren(nextChildrenPointer - curChildrenPointer); inChildrenStream.read(reinterpret_cast<char*>(nodeChildren.data()), (nextChildrenPointer - curChildrenPointer) * sizeof(int)); curChildrenPointer = nextChildrenPointer;
             tl.addNode(node, nodeChildren); }
         totalNodes += numNodesRead;
@@ -406,19 +417,19 @@ void verify(const IOMap& ioMap, int bufferSize = 1000) {
     logTimedMessage(logStream, startTime, "TREELINE RECONSTITUTED. VERIFYING MULTISETS...");
 
     // Read buffer-sized lists of input carrier multisets, verifying the Treeline agaisnt each 
-    int curCarrierPointer = 0; inCarrierPointersStream.seekg(sizeof(int), ios::cur); int numMultisetsRead = -1; curMultisetID = 0;
+    Pointer curCarrierPointer = 0; inCarrierPointersStream.seekg(sizeof(Pointer), ios::cur); int numMultisetsRead = -1; curMultisetID = 0;
     while (numMultisetsRead != 0) {
-        vector<int> carrierPointersRead(bufferSize); inCarrierPointersStream.read(reinterpret_cast<char*>(carrierPointersRead.data()), bufferSize * sizeof(int));
-        numMultisetsRead = inCarrierPointersStream.gcount() / sizeof(int); carrierPointersRead.resize(numMultisetsRead);
+        vector<Pointer> carrierPointersRead(bufferSize); inCarrierPointersStream.read(reinterpret_cast<char*>(carrierPointersRead.data()), bufferSize * sizeof(Pointer));
+        numMultisetsRead = inCarrierPointersStream.gcount() / sizeof(Pointer); carrierPointersRead.resize(numMultisetsRead);
         if (numMultisetsRead == 0) { break; }
 
         // Record all multiset IDs and the input multisetID-to-carriers map 
         vector<MultisetID> multisetIDsToCheck; multisetIDsToCheck.reserve(numMultisetsRead); map<MultisetID, vector<int>> inputMultisets;
-        for (int nextCarrierPointer : carrierPointersRead) {
+        for (Pointer nextCarrierPointer : carrierPointersRead) {
             vector<int> carriers(nextCarrierPointer - curCarrierPointer); 
             inCarriersStream.read(reinterpret_cast<char*>(carriers.data()), (nextCarrierPointer - curCarrierPointer) * sizeof(int)); 
             curCarrierPointer = nextCarrierPointer;
-            inputMultisets[curMultisetID] = carriers;
+            inputMultisets[curMultisetID] = move(carriers);
             multisetIDsToCheck.push_back(curMultisetID); curMultisetID++; }
 
         // Derive Treeline's unencoded multisets 

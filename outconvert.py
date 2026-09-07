@@ -119,7 +119,7 @@ def main(argv = None):
         dtype = np.int32, compression = "gzip",
         shuffle = True, chunks = True)
     h5Pointers = h5File.create_dataset("indptr", shape = (numNodes + 1,),
-        dtype = np.int32, compression = "gzip",
+        dtype = np.int64, compression = "gzip",
         shuffle = True, chunks = True)
     h5Mappings = h5File.create_dataset("mappings", shape = (m,),
         dtype = np.int32, compression = "gzip",
@@ -139,7 +139,7 @@ def main(argv = None):
     logTimedMessage(logFile, startTime, "WRITING POINTER ARRAY TO H5 POINTERS...")
     for start in range(0, numNodes + 1, bufferSize):
         end = min(start + bufferSize, numNodes + 1)
-        pointersSlice = np.fromfile(pointersFile, dtype = np.int32, count = bufferSize)
+        pointersSlice = np.fromfile(pointersFile, dtype = np.int64, count = bufferSize)
         h5Pointers[start : end] = pointersSlice
         logTimedMessage(logFile, startTime, "Written " + (str)(end) + " pointers.")
 

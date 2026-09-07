@@ -34,13 +34,13 @@ descendants() {
 # Write the CSV header, record the date, and run the command in the background
 echo -e "STARTING DATE: \n $(date +"%Y-%m-%d %H:%M:%S")\n" > "$OUT"
 echo -e "PROFILING COMMAND: \n $COMMAND\n" >> "$OUT"
-echo -e "TIME\tRSS-KB\tRSS-GB\tPID-COUNT\tPIDS" >> "$OUT"
+echo -e "DATE\tTIME\tRSS-KB\tRSS-GB\tPID-COUNT\tPIDS" >> "$OUT"
 bash -c "$COMMAND" &
 ROOT_PID=$!
 
 # Scan memory while the root process is alive, calculating elapsed time
 while kill -0 "$ROOT_PID" 2>/dev/null; do
-    TIME=$(date +"%H:%M:%S")
+    TIME=$(date +"%Y-%m-%d\t%H:%M:%S")
 
     # Get all PIDs in the process tree and prepare for summing memory via VmRSS in /proc/$pid/status
     mapfile -t PIDS < <(descendants "$ROOT_PID" | sort -n | uniq)
