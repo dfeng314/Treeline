@@ -24,7 +24,7 @@ int getWithDefault(const map<int, int>& mapping, int key) {
     auto it = mapping.find(key); return (it != mapping.end()) ? it->second : -1; }
 
 // A function to calculate the default rank of a node from its overlap with the multiset and multiset recency
-int defaultRankFunction(int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID) { return overlap; }
+long long defaultRankFunction(int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID) { return overlap; }
 
 /* A Treeline object is a data structure that efficiently compresses non-random, overlapping multisets of n 
     elements using an internal DAG, such that each node induces a downstream tree with a leafset of recorded 
@@ -147,7 +147,7 @@ public:
         (5) Iterate forwards through this second ordering to tag active nodes and determine coalescence, and
         (6) Alter the original graph, recording the node mapping to the given multiset ID
     */
-    void recordMultiset(MultisetID multisetID, const vector<int>& multiset, const function<int(int, int, MultisetID, MultisetID)>& rankFunction = defaultRankFunction) {
+    void recordMultiset(MultisetID multisetID, const vector<int>& multiset, const function<long long(int, int, MultisetID, MultisetID)>& rankFunction = defaultRankFunction) {
         if (multiset.empty()) { multisetMapping[multisetID] = -1; return; }
 
         // (1) Get a topological ordering from the multiset elements, inducing DAG / sub-DAG node ID bijections
@@ -164,7 +164,7 @@ public:
         for (SubDNodeID subDNode = 0; subDNode < numSubDNonResiduals; subDNode++) {
             for (NodeID nodeParent : parents.at(subIDToID[subDNode])) {
                 overlaps[idToSubID[nodeParent]] += overlaps[subDNode]; }}
-        vector<int> maxRanks(numSubDNodes);
+        vector<long long> maxRanks(numSubDNodes);
         for (SubDNodeID subDNode = 0; subDNode < numSubDNodes; subDNode++) {
             maxRanks[subDNode] = rankFunction(overlaps[subDNode], multisetSize, recMultisets.at(subIDToID[subDNode]), multisetID); }
 

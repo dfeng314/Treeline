@@ -60,11 +60,11 @@ void logTimedMessage(ostream& outStream, const auto& startTime, const string& me
 
 // A function to build a rank function from (k, 0 <= alpha <= 100) where, given a node's multiset overlap and recent  
 // multiset ID with relative scalings (multiset size and k), returns an alpha-weighted rank of overlap and recency of use
-function<int(int, int, MultisetID, MultisetID)> buildRankFunction(int k, int alpha) {
-    return [k, alpha](int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID) -> int {
+function<long long(int, int, MultisetID, MultisetID)> buildRankFunction(int k, int alpha) {
+    return [k, alpha](int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID) -> long long {
         return 
-            alpha           * (overlap) * k + 
-            (100 - alpha)   * (k - (curMultisetID - recMultisetID)) * multisetSize; 
+            alpha           * static_cast<long long>(overlap) * k + 
+            (100 - alpha)   * static_cast<long long>(k - (curMultisetID - recMultisetID)) * multisetSize; 
     };
 }
 
@@ -194,7 +194,7 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
     logStream << "*** STARTING RUN ***"
               << "\nmilliseconds \t multisetid \t nodes \t edges \t unencodedsize \t compression" << endl;
     Treeline tl(n); int numTlNodes = n; Pointer numTlEdges = 0; Pointer numMultisetElements = 0;
-    function<int(int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID)> rankFunction = buildRankFunction(k, alpha);
+    function<long long(int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID)> rankFunction = buildRankFunction(k, alpha);
 
     // Read buffer-sized lists of pointers
     MultisetID curMultisetID = 0; Pointer curPointer = 0; Pointer curOutPointer = 0; inPointersStream.seekg(sizeof(Pointer), ios::cur); int numMultisetsRead = -1;
