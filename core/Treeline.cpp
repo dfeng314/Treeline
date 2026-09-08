@@ -180,7 +180,7 @@ public:
         // recording the parent if all children have been considered (only non-residual nodes will be checked by this queue)        
         vector<SubDNodeID> taggingOrder; taggingOrder.reserve(numSubDNodes - numLeafNodes);
         vector<SubDNodeID> numSubDChildrenConsidered(numSubDNodes);
-        priority_queue<pair<int, SubDNodeID>> priorityQueue;
+        priority_queue<pair<long long, SubDNodeID>> priorityQueue;
         for (SubDNodeID subDLeaf = 0; subDLeaf < numLeafNodes; subDLeaf++) { priorityQueue.push({maxRanks[subDLeaf], subDLeaf}); }
         while (!priorityQueue.empty()) {
             auto [maxRank, subDNode] = priorityQueue.top(); priorityQueue.pop();
