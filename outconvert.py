@@ -104,8 +104,9 @@ def main(argv = None):
     logTimedMessage(logFile, startTime, "READ BINARIES.")
 
     # Derive the reindexed node ordering
-    invertedNodeOrder = np.empty(int(np.max(nodesArr)) + 1)
+    invertedNodeOrder = np.empty(int(np.max(nodesArr)) + 2)
     invertedNodeOrder[nodesArr] = np.arange(nodesArr.size, dtype = np.int32)
+    invertedNodeOrder[-1] = -1
     logTimedMessage(logFile, startTime, "COMPUTED NODE REORDERING.")
 
     # Set up the resulting h5 file, basic metadata, and buffer
@@ -117,13 +118,13 @@ def main(argv = None):
     # Set up indices, pointer, and mapping h5 datasets
     h5Indices = h5File.create_dataset("indices", shape = (numChildren,),
         dtype = np.int32, compression = "gzip",
-        shuffle = True, chunks = True)
+        shuffle = True, chunks = (bufferSize,))
     h5Pointers = h5File.create_dataset("indptr", shape = (numNodes + 1,),
         dtype = np.int64, compression = "gzip",
-        shuffle = True, chunks = True)
+        shuffle = True, chunks = (bufferSize,))
     h5Mappings = h5File.create_dataset("mappings", shape = (m,),
         dtype = np.int32, compression = "gzip",
-        shuffle = True, chunks = True)
+        shuffle = True, chunks = (bufferSize,))
     logTimedMessage(logFile, startTime, "CREATED H5 DATASETS.")
 
     # Reindex and write out the children array to h5 indices

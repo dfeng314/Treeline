@@ -25,6 +25,8 @@ def main(argv = None):
         help = "Indicator for if the input VCF file contains unphased genotype data.")
     parser.add_argument("-bufferSize", type = int, default = 1000, \
         help = "Frequency of input carrier sets to log.")
+    parser.add_argument("-rareFreqHomWrite", type = float, default = -1.0, \
+        help = "Allele frequency below which homozygotes are explicitly recorded.")
     args = parser.parse_args(argv)
 
     # Create output directory and get the Treeline directory path
@@ -36,7 +38,7 @@ def main(argv = None):
         (args.in_vcf) + " " + str(args.region) + " " + \
         (args.outdir + "/log.txt") + " " + \
         (args.outdir + "/carriers.bin") + " " + (args.outdir + "/metadata.txt") + " " + (args.outdir + "/pointers.bin") + " " + \
-        str((int)(args.unphased)) + " " + str(args.bufferSize)
+        str((int)(args.unphased)) + " " + str(args.rareFreqHomWrite) + " " + str(args.bufferSize)
     fullCommand = treelinePath + "/core/memprof.sh \"" + tlInconvertCommand + "\" " + (args.outdir + "/memory.txt")
     print("Running command: " + fullCommand)
     os.system(fullCommand)

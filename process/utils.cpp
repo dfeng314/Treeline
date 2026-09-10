@@ -70,7 +70,7 @@ function<long long(int, int, MultisetID, MultisetID)> buildRankFunction(int k, i
 
 // The function to read in a VCF and convert it to relatively lightweight Treeline input binaries
 // for the most runtime-efficient encoding downstream
-void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, int bufferSize = 1000) {
+void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, float rareFreqHomWrite = -1.0, int bufferSize = 1000) {
     
     // Start time and set up and configure input VCF reader 
     auto startTime = chrono::steady_clock::now(); bcf_srs_t* vcfReader = bcf_sr_init();
@@ -88,15 +88,15 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
     // Read the VCF header, get the number of carriers, and write out to metadata
     bcf_hdr_t* vcfHeader = bcf_sr_get_header(vcfReader, 0);
     if (!vcfHeader) { bcf_sr_destroy(vcfReader); throw runtime_error("Could not read VCF header."); }
-    const int n = bcf_hdr_nsamples(vcfHeader) * (unphased ? 1 : 2);
+    const int numIndividuals = bcf_hdr_nsamples(vcfHeader);
+    const int n = numIndividuals * (unphased ? 1 : 2);
     outMetadataStream << n << " CARRIERS\n";
-    for (int sampleIndex = 0; sampleIndex < bcf_hdr_nsamples(vcfHeader); sampleIndex++) { 
-        string sample = vcfHeader->samples[sampleIndex];
+    for (int individual = 0; individual < numIndividuals; individual++) { 
+        string individualID = vcfHeader->samples[individual];
         if (!unphased) {
-            outMetadataStream << sample << " 1\n"; 
-            outMetadataStream << sample << " 2\n"; }
-        else { outMetadataStream << sample << "\n"; }
-    }
+            outMetadataStream << individualID << " 1\n"; 
+            outMetadataStream << individualID << " 2\n"; }
+        else { outMetadataStream << individualID << "\n"; }}
     outMetadataStream << "\nVARIANTS (CHR\tPOS\tREF\tALT):\n";
 
     // Start logging file
@@ -108,6 +108,7 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
               << "\n\tout-pointers = " << ioMap.at("out-pointers")
               << "\n\tregion = \"" << region << "\""
               << "\n\tunphased = " << (unphased ? "true" : "false") 
+              << "\n\trareFreqHomWrite (allele freq. under which homozygotes are recorded explicitly) = " << rareFreqHomWrite
               << "\n\tbufferSize = " << bufferSize
               << "\n\tn = " << n << " (carriers, derived from vcf)\n\n";
 
@@ -123,35 +124,51 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, i
         bcf_unpack(vcfRecord, BCF_UN_STR);
         bcf_get_genotypes(vcfHeader, vcfRecord, &genotypes, &capacity);
 
-        // Write out the variant's metadata per variant allele
-        for (int allele = 1; allele <= numVariantAlleles; allele++) { 
-            outMetadataStream << refSeq << "\t" << vcfRecord->pos << "\t" << vcfRecord->d.allele[0] << "\t" << vcfRecord->d.allele[allele] << "\n"; }
-
-        // Derive multisets for each variant allele
-        vector<vector<int>> multisets; for (int allele = 1; allele <= numVariantAlleles; allele++) { multisets.push_back({}); }
+        // Derive carrier multisets and homozygote sets for each variant allele
+        vector<vector<int>> multisets; vector<vector<int>> homsets; for (int allele = 1; allele <= numVariantAlleles; allele++) { 
+            multisets.push_back({}); homsets.push_back({}); }
         if (!unphased) {
-            for (int haplotype = 0; haplotype < n; haplotype++) {
-                if (bcf_gt_is_missing(genotypes[haplotype])) { continue; }
-                int allele = bcf_gt_allele(genotypes[haplotype]);
-                if (allele == 0) { continue; }
-                multisets[allele - 1].push_back(haplotype); }
+            for (int individual = 0; individual < numIndividuals; individual++) {
+                int haplotype1 = 2 * individual; int haplotype2 = 2 * individual + 1;
+                int alleleHap1 = bcf_gt_is_missing(genotypes[haplotype1]) ? 0 : bcf_gt_allele(genotypes[haplotype1]);
+                int alleleHap2 = bcf_gt_is_missing(genotypes[haplotype2]) ? 0 : bcf_gt_allele(genotypes[haplotype2]);
+                if (alleleHap1 > 0) { multisets[alleleHap1 - 1].push_back(haplotype1); } if (alleleHap2 > 0) { multisets[alleleHap2 - 1].push_back(haplotype2); }
+                if (alleleHap1 > 0 && alleleHap1 == alleleHap2) { homsets[alleleHap1 - 1].push_back(haplotype1); }
+            }
         } else {
-            for (int sample = 0; sample < n; sample++) { for (int haplotype = 0; haplotype < 2; haplotype++) {
-                if (bcf_gt_is_missing(genotypes[2 * sample + haplotype])) { continue; }
-                int allele = bcf_gt_allele(genotypes[2 * sample + haplotype]); if (allele == 0) { continue; }
-                multisets[allele - 1].push_back(sample); }} 
-        }
+            for (int individual = 0; individual < numIndividuals; individual++) {
+                int haplotype1 = 2 * individual; int haplotype2 = 2 * individual + 1;
+                int alleleHap1 = bcf_gt_is_missing(genotypes[haplotype1]) ? 0 : bcf_gt_allele(genotypes[haplotype1]);
+                int alleleHap2 = bcf_gt_is_missing(genotypes[haplotype2]) ? 0 : bcf_gt_allele(genotypes[haplotype2]);
+                if (alleleHap1 > 0) { multisets[alleleHap1 - 1].push_back(individual); } if (alleleHap2 > 0) { multisets[alleleHap2 - 1].push_back(individual); }
+                if (alleleHap1 > 0 && alleleHap1 == alleleHap2) { homsets[alleleHap1 - 1].push_back(individual); }
+        }}
 
-        // Write out each completed variant carrier multiset, logging progress if required
+        // Write out each completed variant carrier multiset and metadata, logging progress if required
         for (int allele = 1; allele <= numVariantAlleles; allele++) { 
+            int numCarriers = multisets[allele - 1].size();
             writeBinaryIntVector(outCarriersStream, multisets[allele - 1]);
-            writeBinaryPointer(outPointersStream, curPointer); curPointer += multisets[allele - 1].size();
+            writeBinaryPointer(outPointersStream, curPointer); curPointer += numCarriers;
+            outMetadataStream << refSeq << "\t" << vcfRecord->pos << "\t" << vcfRecord->d.allele[0] << "\t" << vcfRecord->d.allele[allele] << "\n";
             
             // Log information
             if (curMultisetID % bufferSize == 0) {
                 string message = "Inconverted " + to_string(curMultisetID) + " multisets (" + refSeq + ":" + to_string(vcfRecord->pos) + ").";
                 logTimedMessage(logStream, startTime, message); }
             curMultisetID++;
+
+            // Write out homozygotes and metadata if the allele is sufficiently rare
+            if (static_cast<float>(numCarriers) / (2 * numIndividuals) < rareFreqHomWrite) {
+                int numHomozygotes = homsets[allele - 1].size();
+                writeBinaryIntVector(outCarriersStream, homsets[allele - 1]);
+                writeBinaryPointer(outPointersStream, curPointer); curPointer += numHomozygotes; 
+                outMetadataStream << refSeq << "\t" << vcfRecord->pos << "\t" << vcfRecord->d.allele[0] << "\t" << vcfRecord->d.allele[allele] << "\tH\n";
+
+                // Log information
+                if (curMultisetID % bufferSize == 0) {
+                    string message = "Inconverted " + to_string(curMultisetID) + " multisets (" + refSeq + ":" + to_string(vcfRecord->pos) + ").";
+                    logTimedMessage(logStream, startTime, message); }
+                curMultisetID++; }
         }
     }
     string message = "Inconverted " + to_string(curMultisetID) + " multisets.";
