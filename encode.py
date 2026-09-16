@@ -19,9 +19,9 @@ def main(argv = None):
         help = "Directory for all output, runtime, logs, and memory usage files.")
     
     # Add all optional parameters
-    parser.add_argument("-k", type = int, default = 700, \
+    parser.add_argument("-k", type = int, default = 1000, \
         help = "SNP length of Treeline window to maintain in compression.")
-    parser.add_argument("-alpha", type = int, default = 40, \
+    parser.add_argument("-alpha", type = int, default = 10, \
         help = "Linear weight between prioritizing high capture count (100%%) and node recency (0%%).")
     parser.add_argument("-bufferSize", type = int, default = 1000, \
         help = "Frequency of input carrier sets to log.")

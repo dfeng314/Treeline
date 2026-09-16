@@ -4,6 +4,11 @@ g++ -std=c++20 -O3 inconvert.cpp -o inconvert \
   -L$CONDA_PREFIX/lib \
   -Wl,-rpath,$CONDA_PREFIX/lib \
   -lhts
+g++ -std=c++20 -O3 incodevert.cpp -o incodevert \
+  -I$CONDA_PREFIX/include \
+  -L$CONDA_PREFIX/lib \
+  -Wl,-rpath,$CONDA_PREFIX/lib \
+  -lhts
 g++ -std=c++20 -O3 encode.cpp -o encode \
   -I$CONDA_PREFIX/include \
   -L$CONDA_PREFIX/lib \

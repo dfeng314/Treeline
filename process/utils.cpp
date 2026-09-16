@@ -52,8 +52,8 @@ void writeBinaryPointerVector(ostream& outStream, const vector<Pointer>& values)
 }
 
 // A helper function to log a millisecond-specific message 
-void logTimedMessage(ostream& outStream, const auto& startTime, const string& message) {     
-    auto endTime = chrono::steady_clock::now(); 
+void logTimedMessage(ostream& outStream, const auto& startTime, const string& message) {
+    auto endTime = chrono::steady_clock::now();
     auto elapsedTime = chrono::duration_cast<chrono::milliseconds>(endTime - startTime).count();
     outStream << elapsedTime << "\t" << message << endl;
 }
@@ -177,9 +177,158 @@ void inconvert(const IOMap& ioMap, string region = ".", bool unphased = false, f
     logStream << "*** RUN COMPLETED ***" << endl;
 }
 
+// The function to read in a VCF and directly encoding it to Treeline output binaries and 
+// associated variant metadata, bypassing inconverted representations
+void incodevert(const IOMap& ioMap, string region = ".", bool unphased = false, int k = 1000, int alpha = 10, float rareFreqHomWrite = -1.0, int bufferSize = 1000) {
+    
+    // Start time and set up and configure input VCF reader 
+    auto startTime = chrono::steady_clock::now(); bcf_srs_t* vcfReader = bcf_sr_init();
+    deque<Pointer> unencodedSizeQueue;
+    if (!vcfReader) { throw std::runtime_error("Could not allocate HTSlib VCF reader"); }
+    if (bcf_sr_set_opt(vcfReader, BCF_SR_REQUIRE_IDX) != 0) { throw runtime_error("Failed to configure reader to require an index"); }
+    if (region != "." && bcf_sr_set_regions(vcfReader, region.c_str(), 0) != 0) { throw runtime_error("Failed to set region for VCF reader: " + region + " (e.g., \"chr1:0-2000000\")"); }
+    if (bcf_sr_add_reader(vcfReader, ioMap.at("in-vcf").c_str()) != 1) { throw runtime_error("Failed to add VCF reader for file: " + ioMap.at("in-vcf")); }
+
+    // Set up all log and output streams
+    ofstream logStream(ioMap.at("log")); if (!logStream) { throw runtime_error("Unable to open log file: " + ioMap.at("log")); }
+    ofstream outChildrenStream(ioMap.at("out-children"), ios::binary); if (!outChildrenStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-children")); }
+    ofstream outMappingStream(ioMap.at("out-mappings"), ios::binary); if (!outMappingStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-mappings")); }
+    ofstream outMetadataStream(ioMap.at("out-metadata"), ios::binary); if (!outMetadataStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-metadata")); }
+    ofstream outNodesStream(ioMap.at("out-nodes"), ios::binary); if (!outNodesStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-nodes")); }
+    ofstream outPointersStream(ioMap.at("out-pointers"), ios::binary); if (!outPointersStream) { throw runtime_error("Unable to open output file: " + ioMap.at("out-pointers")); }
+    
+    // Read the VCF header, get the number of carriers, and write out to metadata
+    bcf_hdr_t* vcfHeader = bcf_sr_get_header(vcfReader, 0);
+    if (!vcfHeader) { bcf_sr_destroy(vcfReader); throw runtime_error("Could not read VCF header."); }
+    const int numIndividuals = bcf_hdr_nsamples(vcfHeader);
+    const int n = numIndividuals * (unphased ? 1 : 2);
+    outMetadataStream << n << " CARRIERS\n";
+    for (int individual = 0; individual < numIndividuals; individual++) { 
+        string individualID = vcfHeader->samples[individual];
+        if (!unphased) {
+            outMetadataStream << individualID << " 1\n"; 
+            outMetadataStream << individualID << " 2\n"; }
+        else { outMetadataStream << individualID << "\n"; }}
+    outMetadataStream << "\nVARIANTS (CHR\tPOS\tREF\tALT):\n";
+
+    // Start Treeline, the rank function, and logging
+    logStream << "INCODEVERTING VCF WITH PARAMETERS:"
+              << "\n\tin-vcf = " << ioMap.at("in-vcf")
+              << "\n\tlog = " << ioMap.at("log")
+              << "\n\tout-children = " << ioMap.at("out-children") 
+              << "\n\tout-mappings = " << ioMap.at("out-mappings")
+              << "\n\tout-metadata = " << ioMap.at("out-metadata") 
+              << "\n\tout-nodes = " << ioMap.at("out-nodes") 
+              << "\n\tout-pointers = " << ioMap.at("out-pointers") 
+              << "\n\tregion = \"" << region << "\""
+              << "\n\tunphased = " << (unphased ? "true" : "false") 
+              << "\n\tk = " << k 
+              << "\n\talpha = " << alpha 
+              << "\n\trareFreqHomWrite (allele freq. under which homozygotes are recorded explicitly) = " << rareFreqHomWrite
+              << "\n\tbufferSize = " << bufferSize
+              << "\n\tn = " << n << " (carriers, derived from vcf)\n\n";
+    logStream << "*** STARTING RUN ***"
+              << "\nmilliseconds \t multisetid \t nodes \t edges \t unencodedsize \t compression \t message" << endl;
+    Treeline tl(n); int numTlNodes = n; Pointer numTlEdges = 0; Pointer numMultisetElements = 0;
+    function<long long(int overlap, int multisetSize, MultisetID recMultisetID, MultisetID curMultisetID)> rankFunction = buildRankFunction(k, alpha);
+
+    // Read variant records, unpacking each its variant carriers
+    MultisetID curMultisetID = 0; Pointer curOutPointer = 0; int32_t* genotypes = nullptr; int capacity = 0;
+    while (bcf_sr_next_line(vcfReader)) {
+        bcf1_t* vcfRecord = bcf_sr_get_line(vcfReader, 0);
+        int numVariantAlleles = vcfRecord->n_allele - 1;
+        string refSeq = bcf_hdr_id2name(vcfHeader, vcfRecord->rid);
+        bcf_unpack(vcfRecord, BCF_UN_STR);
+        bcf_get_genotypes(vcfHeader, vcfRecord, &genotypes, &capacity);
+
+        // Derive carrier multisets and homozygote sets for each variant allele
+        vector<vector<int>> multisets; vector<vector<int>> homsets; for (int allele = 1; allele <= numVariantAlleles; allele++) { 
+            multisets.push_back({}); homsets.push_back({}); }
+        if (!unphased) {
+            for (int individual = 0; individual < numIndividuals; individual++) {
+                int haplotype1 = 2 * individual; int haplotype2 = 2 * individual + 1;
+                int alleleHap1 = bcf_gt_is_missing(genotypes[haplotype1]) ? 0 : bcf_gt_allele(genotypes[haplotype1]);
+                int alleleHap2 = bcf_gt_is_missing(genotypes[haplotype2]) ? 0 : bcf_gt_allele(genotypes[haplotype2]);
+                if (alleleHap1 > 0) { multisets[alleleHap1 - 1].push_back(haplotype1); } if (alleleHap2 > 0) { multisets[alleleHap2 - 1].push_back(haplotype2); }
+                if (alleleHap1 > 0 && alleleHap1 == alleleHap2) { homsets[alleleHap1 - 1].push_back(haplotype1); }
+            }
+        } else {
+            for (int individual = 0; individual < numIndividuals; individual++) {
+                int haplotype1 = 2 * individual; int haplotype2 = 2 * individual + 1;
+                int alleleHap1 = bcf_gt_is_missing(genotypes[haplotype1]) ? 0 : bcf_gt_allele(genotypes[haplotype1]);
+                int alleleHap2 = bcf_gt_is_missing(genotypes[haplotype2]) ? 0 : bcf_gt_allele(genotypes[haplotype2]);
+                if (alleleHap1 > 0) { multisets[alleleHap1 - 1].push_back(individual); } if (alleleHap2 > 0) { multisets[alleleHap2 - 1].push_back(individual); }
+                if (alleleHap1 > 0 && alleleHap1 == alleleHap2) { homsets[alleleHap1 - 1].push_back(individual); }
+        }}
+
+        // Determine all multisets to encode, including homozygote sets if sufficeintly rare, and write out metadata
+        vector<string> positionMetadata;
+        for (int allele = 1; allele <= numVariantAlleles; allele++) {
+            positionMetadata.push_back(refSeq + "\t" + to_string(vcfRecord->pos) + "\t" + vcfRecord->d.allele[0] + "\t" + vcfRecord->d.allele[allele] + "\n");
+            int numCarriers = multisets[allele - 1].size();
+            if (static_cast<float>(numCarriers) / (2 * numIndividuals) < rareFreqHomWrite) {
+                multisets.push_back(move(homsets[allele - 1]));
+                positionMetadata.push_back(refSeq + "\t" + to_string(vcfRecord->pos) + "\t" + vcfRecord->d.allele[0] + "\t" + vcfRecord->d.allele[allele] + "\tH\n"); }}
+        for (const string& metadataLine : positionMetadata) { outMetadataStream << metadataLine; }
+
+        // Encode each multiset into the Treeline...
+        for (const vector<int>& multiset : multisets) {
+            numMultisetElements += multiset.size(); if (curMultisetID % bufferSize == 0 && curMultisetID > 0) { unencodedSizeQueue.push_back(numMultisetElements); }
+            tl.recordMultiset(curMultisetID, multiset, rankFunction);
+            if (curMultisetID < k) { curMultisetID++; continue; }
+
+            // ...Removing and writing out the multiset k ago if possible
+            MultisetID removedMultisetID = curMultisetID - k; auto [removedNode, removedNodeChildren] = tl.removeMultiset(removedMultisetID);
+            numTlNodes += removedNodeChildren.size(); for (const auto& [node, nodeChildren] : removedNodeChildren) { numTlEdges += nodeChildren.size(); }
+            writeBinaryInt(outMappingStream, removedNode);
+            for (const auto& [node, nodeChildren] : removedNodeChildren) {
+                writeBinaryInt(outNodesStream, node);
+                writeBinaryIntVector(outChildrenStream, nodeChildren);
+                writeBinaryPointer(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
+
+            // Record logging information
+            if (removedMultisetID % bufferSize == 0 && removedMultisetID > 0) {
+                Pointer unencodedSize = unencodedSizeQueue.front(); unencodedSizeQueue.pop_front();
+                string message = to_string(removedMultisetID) + "\t" + to_string(numTlNodes) + "\t" + to_string(numTlEdges) + "\t" + to_string(unencodedSize);
+                message += "\t" + to_string(static_cast<double>(100.0 * numTlEdges / unencodedSize)) + "%\t Currently encoding at " + refSeq + ":" + to_string(vcfRecord->pos) + ".";
+                logTimedMessage(logStream, startTime, message); }
+            curMultisetID++;
+        }}
+
+    // Remove and document the last k multisets
+    for (MultisetID removedMultisetID = max(0, curMultisetID - k); removedMultisetID < curMultisetID; removedMultisetID++) {
+        auto [removedNode, removedNodeChildren] = tl.removeMultiset(removedMultisetID);
+        numTlNodes += removedNodeChildren.size(); for (const auto& [node, nodeChildren] : removedNodeChildren) { numTlEdges += nodeChildren.size(); }
+        writeBinaryInt(outMappingStream, removedNode);
+        for (const auto& [node, nodeChildren] : removedNodeChildren) {
+            writeBinaryInt(outNodesStream, node);
+            writeBinaryIntVector(outChildrenStream, nodeChildren);
+            writeBinaryPointer(outPointersStream, curOutPointer); curOutPointer += nodeChildren.size(); }
+
+        // Record logging information
+        if (removedMultisetID % bufferSize == 0) {
+            Pointer unencodedSize = unencodedSizeQueue.front(); unencodedSizeQueue.pop_front();
+            string message = to_string(removedMultisetID) + "\t" + to_string(numTlNodes) + "\t" + to_string(numTlEdges) + "\t" + to_string(unencodedSize);
+            message += "\t" + to_string(static_cast<double>(100.0 * numTlEdges / unencodedSize)) + "%\t Removing last k multisets.";
+            logTimedMessage(logStream, startTime, message); }
+    }
+
+    // Detail all trivial leaf children pointers and IDs
+    writeBinaryPointerVector(outPointersStream, vector<Pointer>(n + 1, curOutPointer));
+    vector<int> leafIDs; leafIDs.reserve(n); for (int i = 0; i < n; i++) { leafIDs.push_back(i); }
+    writeBinaryIntVector(outNodesStream, leafIDs);
+
+    // Record all final logging and return
+    string message = to_string(curMultisetID) + "\t" + to_string(numTlNodes) + "\t" + to_string(numTlEdges) + "\t" + to_string(numMultisetElements);
+    message += "\t" + to_string(static_cast<double>(100.0 * numTlEdges / numMultisetElements)) + "%\t Complete.";
+    logTimedMessage(logStream, startTime, message);
+    logStream << "*** RUN COMPLETED ***" << endl;
+    return;
+}
+
 // The function to span Treeline's interface with IO, fully encode input-formatted multisets into an output-formatted Treeline DAG
 // given IO locations, a logging / reading buffer size, n, m, k, and alpha
-void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 1000) {
+void encode(const IOMap& ioMap, int k = 1000, int alpha = 10, int bufferSize = 1000) {
 
     // Set up all timing, input, log, and output streams
     auto startTime = chrono::steady_clock::now(); 
@@ -259,8 +408,7 @@ void encode(const IOMap& ioMap, int k = 300, int alpha = 40, int bufferSize = 10
             Pointer unencodedSize = unencodedSizeQueue.front(); unencodedSizeQueue.pop_front();
             string message = to_string(removedMultisetID) + "\t" + to_string(numTlNodes) + "\t" + to_string(numTlEdges) + "\t" + to_string(unencodedSize);
             message += "\t" + to_string(static_cast<double>(100.0 * numTlEdges / unencodedSize)) + "%";
-            logTimedMessage(logStream, startTime, message); }
-    }
+            logTimedMessage(logStream, startTime, message); }}
 
     // Detail all trivial leaf children pointers and IDs
     writeBinaryPointerVector(outPointersStream, vector<Pointer>(n + 1, curOutPointer));
