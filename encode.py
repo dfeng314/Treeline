@@ -25,6 +25,8 @@ def main(argv = None):
         help = "Linear weight between prioritizing high capture count (100%%) and node recency (0%%).")
     parser.add_argument("-bufferSize", type = int, default = 1000, \
         help = "Frequency of input carrier sets to log.")
+    parser.add_argument("-profileInterval", type = int, default = 1, \
+        help = "Second frequency of built-in memory profiling (<1 for no profiling).")
     args = parser.parse_args(argv)
 
     # Create output directory and get the Treeline directory Path
@@ -37,7 +39,9 @@ def main(argv = None):
         (args.outdir + "/log.txt") + " " + \
         (args.outdir + "/children.bin") + " " + (args.outdir + "/pointers.bin") + " " + (args.outdir + "/nodes.bin") + " " + (args.outdir + "/mappings.bin") + " " + \
         str(args.k) + " " + str(args.alpha) + " " + str(args.bufferSize)
-    fullCommand = treelinePath + "/core/memprof.sh \"" + tlEncodeCommand + "\" " + (args.outdir + "/memory.txt")
+    fullCommand = treelinePath + "/core/memprof.sh \"" + tlEncodeCommand + "\" " + \
+        (args.outdir + "/memory.txt") + " " + str(args.profileInterval) if args.profileInterval >= 1 \
+        else tlEncodeCommand
     print("Running command: " + fullCommand)
     os.system(fullCommand)
 

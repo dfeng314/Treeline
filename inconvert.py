@@ -23,10 +23,10 @@ def main(argv = None):
         help = "Genomic region to encode (e.g., \"chr1:0-2000000\").")
     parser.add_argument("-unphased", action = "store_true", \
         help = "Indicator for if the input VCF file contains unphased genotype data.")
-    parser.add_argument("-bufferSize", type = int, default = 1000, \
-        help = "Frequency of input carrier sets to log.")
     parser.add_argument("-rareFreqHomWrite", type = float, default = -1.0, \
         help = "Allele frequency below which homozygotes are explicitly recorded.")
+    parser.add_argument("-profileInterval", type = int, default = 1, \
+        help = "Second frequency of built-in memory profiling (<1 for no profiling).")
     args = parser.parse_args(argv)
 
     # Create output directory and get the Treeline directory path
@@ -38,8 +38,10 @@ def main(argv = None):
         (args.in_vcf) + " " + str(args.region) + " " + \
         (args.outdir + "/log.txt") + " " + \
         (args.outdir + "/carriers.bin") + " " + (args.outdir + "/metadata.txt") + " " + (args.outdir + "/pointers.bin") + " " + \
-        str((int)(args.unphased)) + " " + str(args.rareFreqHomWrite) + " " + str(args.bufferSize)
-    fullCommand = treelinePath + "/core/memprof.sh \"" + tlInconvertCommand + "\" " + (args.outdir + "/memory.txt")
+        str(args.rareFreqHomWrite) + " " + str(args.bufferSize)
+    fullCommand = treelinePath + "/core/memprof.sh \"" + tlInconvertCommand + "\" " + \
+        (args.outdir + "/memory.txt") + " " + str(args.profileInterval) if args.profileInterval >= 1 \
+        else tlInconvertCommand
     print("Running command: " + fullCommand)
     os.system(fullCommand)
 

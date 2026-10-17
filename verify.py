@@ -23,6 +23,8 @@ def main(argv = None):
     # Add all optional parameters
     parser.add_argument("-bufferSize", type = int, default = 1000, \
         help = "Frequency of input carrier sets to log.")
+    parser.add_argument("-profileInterval", type = int, default = 1, \
+        help = "Second frequency of built-in memory profiling (<1 for no profiling).")
     args = parser.parse_args(argv)
 
     # Create output directory and get the Treeline directory Path
@@ -35,7 +37,9 @@ def main(argv = None):
         (args.tldir + "/children.bin") + " " + (args.tldir + "/mappings.bin") + " " + (args.tldir + "/nodes.bin") + " " + (args.tldir + "/pointers.bin") + " " + \
         (args.outdir + "/log.txt") + " " + \
         str(args.bufferSize)
-    fullCommand = treelinePath + "/core/memprof.sh \"" + tlVerifyCommand + "\" " + (args.outdir + "/memory.txt")
+    fullCommand = treelinePath + "/core/memprof.sh \"" + tlVerifyCommand + "\" " + \
+        (args.outdir + "/memory.txt") + " " + str(args.profileInterval) if args.profileInterval >= 1 \
+        else tlVerifyCommand
     print("Running command: " + fullCommand)
     os.system(fullCommand)
 

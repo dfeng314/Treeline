@@ -2,12 +2,13 @@
 set -euo pipefail
 
 # Read in all inputs
-if [ "$#" -ne 2 ]; then
-    echo "Usage: $0 \"command to run\" \"output_file\""
+if [ "$#" -ne 3 ]; then
+    echo "Usage: $0 \"command to run\" \"output_file\" \"sampling_interval_seconds\""
     exit 1
 fi
 COMMAND="$1"
 OUT="$2"
+INTERVAL="$3"
 
 # A function to get all descendant processes of a given process ID via tree traversal
 descendants() {
@@ -60,8 +61,8 @@ while kill -0 "$ROOT_PID" 2>/dev/null; do
     LINE="$TIME\t$TOTAL_KB\t$TOTAL_GB\t${#LIVE_PIDS[@]}\t\"${LIVE_PIDS[*]}\""
     echo -e "$LINE" >> "$OUT"
 
-    # Wait 1 seconds before resampling memory
-    sleep 1
+    # Wait the specified interval before resampling memory
+    sleep "$INTERVAL"
 done
 
 # Capture the root process exit status and return with the same

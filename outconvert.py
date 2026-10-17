@@ -23,8 +23,6 @@ def main(argv = None):
         help = "Directory for all output, runtime, logs, and memory usage files.")
     
     # Add all optional parameters to manage self-profiling and explicit I/O locations
-    parser.add_argument("-skip-memory", action = "store_true", \
-        help = argparse.SUPPRESS)
     parser.add_argument("-explicit", action = "store_true", \
         help = argparse.SUPPRESS)
     parser.add_argument("-in-children", type = str, default = ".", \
@@ -41,6 +39,8 @@ def main(argv = None):
         help = argparse.SUPPRESS)
     parser.add_argument("-bufferSize", type = int, default = 10000, \
         help = "Size of children and mapping buffers during vectorized reindexing.")
+    parser.add_argument("-profileInterval", type = int, default = 1, \
+        help = "Second frequency of built-in memory profiling (<1 for no profiling).")
 
     args = parser.parse_args(argv)
 
@@ -59,13 +59,14 @@ def main(argv = None):
     outH5Path = args.out_h5 if args.explicit else (args.outdir + "/out-h5.h5")
 
     # If memory profiling is requested, re-run this script with the memory profiler
-    if not args.skip_memory:
-        tlOutconvertCommand = "python " + treelinePath + "/outconvert.py --indir . --outdir . -skip-memory -explicit " + \
+    if args.profileInterval >= 1:
+        tlOutconvertCommand = "python " + treelinePath + "/outconvert.py --indir . --outdir . -explicit " + \
             "-in-children " + (inChildrenPath) + " -in-mappings " + (inMappingsPath) + " -in-nodes " + (inNodesPath) + " -in-pointers " + (inPointersPath) + " " + \
             "-log " + (logPath) + " " + \
             "-out-h5 " + (outH5Path) + " " + \
-            "-bufferSize " + str(bufferSize)
-        fullOutconvertCommand = treelinePath + "/core/memprof.sh \"" + tlOutconvertCommand + "\" " + (args.outdir + "/memory.txt")
+            "-bufferSize " + str(bufferSize) + " " + \
+            "-profileInterval 0"
+        fullOutconvertCommand = treelinePath + "/core/memprof.sh \"" + tlOutconvertCommand + "\" " + (args.outdir + "/memory.txt") + " " + str(args.profileInterval)
         print("Running command: " + fullOutconvertCommand)
         os.system(fullOutconvertCommand)
         return
