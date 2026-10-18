@@ -13,7 +13,7 @@ unordered_set<string> parseDegreeString(const string& degreeStr) {
 int main(int argc, char** argv) {
 
     // Parse all inputs
-    if (argc < 11) {
+    if (argc < 12) {
         cout << "Usage: ./reduce \\ \n";
         cout << "\t (1-4) <input-children> <input-mappings> <input-nodes> <input-pointers> \\ \n";
         cout << "\t (5) <log> \\ \n";

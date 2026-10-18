@@ -21,8 +21,8 @@ def main(argv = None):
     # Add all optional parameters
     parser.add_argument("-region", type = str, default = ".", \
         help = "Genomic region to encode (e.g., \"chr1:0-2000000\").")
-    parser.add_argument("-unphased", action = "store_true", \
-        help = "Indicator for if the input VCF file contains unphased genotype data.")
+    parser.add_argument("-bufferSize", type = int, default = 1000, \
+        help = "Frequency of input carrier sets to log.")
     parser.add_argument("-rareFreqHomWrite", type = float, default = -1.0, \
         help = "Allele frequency below which homozygotes are explicitly recorded.")
     parser.add_argument("-profileInterval", type = int, default = 1, \

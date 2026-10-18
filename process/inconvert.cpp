@@ -6,7 +6,7 @@ using namespace std;
 int main(int argc, char** argv) {
 
     // Parse all inputs
-    if (argc < 10) {
+    if (argc < 9) {
         cout << "Usage: ./inconvert \\ \n";
         cout << "\t (1-2) <input-vcf> <input-region> \\ \n";
         cout << "\t (3) <log> \\ \n";
