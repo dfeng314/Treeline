@@ -9,11 +9,11 @@ Authors...
 
 ## Example of use with sample data
 
-'''
+```
 git clone https://github.com/dfeng314/Treeline.git
 python Treeline/incodevert.py --in-vcf Treeline/sample-data/1KG-chr1-199-200M.vcf.gz --outdir encoded -k 1500 -alpha 10
 python Treeline/outconvert.py --indir encoded --outdir outconverted
-'''
+```
 
 ## Comprehensive overview of adjacent provided scripts
 
