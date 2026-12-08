@@ -1,0 +1,8 @@
+This is a very small example dataset: 1000 Genomes chr 1 dataset 
+(publicly accessible from the 1000 Genomes Project Consortium at
+https://ftp.1000genomes. ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV/)
+from genomic positions 199,000,000 to 200,000,000.
+
+This is trivially small, but real data that itself is a subset of the actual 1000 Genomes 
+chromosomal interval by which we determined optimal 1000 Genome Treeline hyparameters
+(chr1:190000000-200000000).
