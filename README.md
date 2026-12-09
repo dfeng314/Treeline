@@ -2,11 +2,11 @@
 
 Losslessly compressing biobank-scale genetic variation datasets can greatly expedite genetics research. However, compression algorithms can demand high memory requirements and subsequent compute costs. 
 
-Treeline is a compression algorithm we designed in 2026 to compress biobank-scale genetic variation datasets with minimal memory requirements, enabling more efficient compression and downstream analyses for research groups. 
+Treeline is a biobank-scale dataset compression algorithm that we developed in 2026 with minimal memory requirements, enabling more efficient compression and downstream analyses for research groups. 
 
-This memory requirement is theoretically guranteed (O(n) on genetic variation datasets with n samples and m variants) and practically realized on real datasets, where Treeline compresses the August 2026-released All of Us v9 chromosome 1 (n = 1,071,324 haplotypes, m = 82,541,370 variants) .vcf.gz from 354.7 to 9.1 GB with a peak RAM usage of 0.48 GB/CPU. As a practical reference, playing the video game Among Us minimally requires 1 GB/CPU (Among Us Compatibility Requirements, Innersloth 2022).
+This memory requirement is theoretically bounded (specifically O(n) on genetic variation datasets with n samples and m variants) and practically realized on modern datasets, where Treeline compresses the August 2026-released All of Us v9 chromosome 1 (n = 1,071,324 haplotypes, m = 82,541,370 variants) .vcf.gz from 354.7 to 9.1 GB with a peak RAM usage of 0.48 GB/CPU. As a practical and purely scientific point of reference, the video game Among Us minimally requires 1 GB/CPU (Among Us Compatibility Requirements, Innersloth 2022).
 
-Treeline's compressed output maintains matrix-vector multiplication operability, similar to existing algorithms. As a result, users can perform downstream statistical analyses directly on Treeline's compressed .h5 representations without decompression using existing infrastructure detailed in (Highly efficient genotype compression leveraging genealogical relatedness, A Shen, X Wang, N Mancuso, L J O'Connor, 2026).
+Treeline's compressed output maintains matrix-vector multiplication operability, similar to existing algorithms. Users can perform downstream statistical analyses directly on Treeline's compressed .h5 representations without decompression using existing infrastructure detailed in (Highly efficient genotype compression leveraging genealogical relatedness, A Shen, X Wang, N Mancuso, LJ O'Connor, 2026).
 
 Our full work, algorithmic details, references, and acknowledgements are detailed in preprint. Our author list is Daniel W. Feng, Jae Young Baik, Amber Shen, and Luke O’Connor from the Department of Biomedical Informatics at Harvard Medical School.
 
@@ -14,19 +14,19 @@ This README provides an overview of how to use Treeline, a reproducable example 
 
 ## Dependencies
 
-The core Treeline algorithm is written in C++20; Treeline profiles its own Resident Set Size RAM usage over runtime with wrapper scripts written in Python 3. Treeline's dependencies are C++20, Python 3, bcftools, h5py, and numpy; we recommend installing these within a conda environment.
+The core Treeline compression algorithm is written in C++20; Treeline profiles its own Resident Set Size RAM usage over runtime with wrapper scripts written in Python 3 and bash. Treeline's dependencies are C++20, Python 3, bcftools, h5py, and numpy; we recommend installing these within a conda environment.
 
 ## Sample data and minimal example of using Treeline
 
 Enclosed within this repository is an example dataset from the [publically-accesible](https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV/.) 1000 Genomes Project Consortium. Specifically, we have enclosed a subset of the chromosome 1 .vcf.gz and corresponding .tbi index over genomic variants in chr1:199000000-chr1:200000000. This dataset is trivially small, but it is a subset of the actual data (chr1:190000000-chr1:200000000) used to determine optimal Treeline hyperparameters on 1000 Genomes dataset benchmarking.
 
-The commands below:
+The 3 commands below:
 
 1. Clone Treeline,
 2. Compress this sample data into a Genotype Representation Graph (GRG) data structure (Enabling efficient analysis of biobank-scale data with genotype representation graphs, D DeHaas, Z Pan, X Wei, 2025) represented as binaries, and
 3. Convert these binaries into to a final .h5 file.
 
-Compression on this sample dataset should require roughly 10 to 20 seconds.
+Compression on this sample dataset with the above commands requires roughly 10 to 20 seconds.
 
 ```
 git clone https://github.com/dfeng314/Treeline.git
@@ -34,7 +34,7 @@ python Treeline/incodevert.py --in-vcf Treeline/sample-data/1KG-chr1-199-200M.vc
 python Treeline/outconvert.py --indir encoded --outdir outconverted
 ```
 
-Treeline's core algorithms have already been compiled into executables. If these executables are failing due to dependency issues, they can be recompiled within a conda environment after dependency resolution:
+Treeline's core algorithms have already been compiled into executables. If these executables are failing due to dependency issues, they can be recompiled within a conda environment after dependency resolution via the following command:
 
 ```
 bash Treeline/process/compile-commands.txt
@@ -42,33 +42,33 @@ bash Treeline/process/compile-commands.txt
 
 ## Additional functionality and scripts
 
-The above commands comprise the minimal set needed to compress a dataset, but we provide additional functionality that allows for verifying compression or obtaining intermediates. This has been summarized in a flowchart below; each box below the sample data represents an intermediate or output directory with Treeline. All intermediate or output directories include memory profiling and real-time progress logging by default. This flowchart includes the respective operations/commands to move from one intermediate to the next, and the two sample commands above are present on the right side. We detail all operations below; additional options and hyperparameters for each can be viewed with the -h flag on the associated Python script. 
+The above commands comprise the minimal commands needed to compress a dataset, but we provide additional functionality that allows for verifying compression or obtaining intermediates. This has been summarized in a flowchart below; each box downstream of the sample data – which can be supplemented by the desired .vcf.gz to commpress – represents an intermediate or output directory with Treeline. All such directories include memory profiling and real-time progress logging by default. This flowchart includes the respective operations/commands to move from one intermediate to the next, and the sample commands above are present in bold on the right side. We detail all operations below; hyperparameters and additional options for each can be viewed with the -h flag on the associated Python script. 
 
 <img width="977" height="998" alt="image" src="https://github.com/user-attachments/assets/ca840826-2a5e-4be5-9f46-0afd671df5cb" />
 
 #### Inconvert
 
-Inconvert is an intermediate script that reads a .vcf.gz and writes out, for each variant, solely the carrier indices. This is algorithmically trivial, but prevents Treeline from having to read in many uninformative non-carrier indices during the actual compression algorithm.
+Inconvert is an intermediate script that reads a .vcf.gz and writes out, for each variant, solely carrier indices. This is algorithmically trivial and prevents Treeline from having to read in many uninformative non-carrier indices during compression.
 
 #### Encode
 
-Encode performs the core Treeline compression algorithm.
+Encode performs the core Treeline compression algorithm. Hyperparameters -k and -alpha match those detailed in our preprint.
 
 #### Incodevert
 
-During development, our initial intention of dividing "Inconvert" and "Encode" into two steps was the following: if compression (encode) requires extensive memory resources, we should minimize the runtime spent in this step by pre-processing all input (inconvert) first. This preprocessing requires virtually no memory, so, while dividing these two steps accrues additional runtime overhead by writing and re-reading carrier indices, the runtime spent in preprocessing may require a much lower compute cost to the point that it outweighs this overhead.
+During development, our initial intention of dividing "inconvert" and "encode" into two operations was the following: if compression (encode) requires extensive memory resources, we should minimize the runtime spent in this step by pre-processing all input (inconvert) first. This preprocessing requires virtually no memory, so, while separating these two steps accrues additional runtime overhead by re -writing and -reading carrier indices, the runtime spent in preprocessing may require a much lower compute cost to the point that it outweighs this overhead.
 
-However, upon benchmarking the Treeline algorithm, we found that its memory usage is sufficiently low on real biobank-scale datasets to the point that there is no practical cheaper compute tier for preprocessing, anyways. Therefore, we provide "incodevert," which optionally skips this intermediate carrier-only representation and its associated runtime overhead. We recommend this for most users unless compressing a dataset with roughly an order of magnitude more haplotypes than that of All of Us v9, at which point the initial intention of separating "inconvert" and "encode" may become relevant.
+However, upon benchmarking the Treeline algorithm, we found that its memory usage is sufficiently low on real biobank-scale datasets to the point that there is no practical cheaper compute tier for preprocessing, anyways. Therefore, we provide "incodevert," which optionally skips this intermediate carrier-only representation and its associated runtime overhead. We recommend this for most users unless they plan to compress a dataset with roughly an order of magnitude more haplotypes than that of All of Us v9, at which point the initial intention of separating "inconvert" and "encode" may become relevant.
 
 #### Reduce
 
-Reduce is an optional operation that takes Treeline output and removes nodes with low in/out degree from its underlying graph representation. This maintains an accurate representation and can speed up downstream matrix multiplication.
+Reduce is an optional operation that takes Treeline output and removes nodes with low in/out degree from its underlying graph representation. This maintains an accurate representation and can speed up downstream matrix multiplication for dataset analysis.
 
 #### Outconvert
 
-Outconvert takes in Treeline binary ouput and converts it to a single .h5 file. This script is relatively trivial; while all other operations rely on C++20 executables, outconvert is directly implemented in Python alone via h5py and effectively pipes binaries to .h5s. 
+Outconvert takes in Treeline binary ouputs and converts them to a single .h5 file. This script is relatively trivial; while all other operations rely on C++20 executables, outconvert is directly implemented in Python alone via h5py and effectively outright pipes binaries to .h5s. 
 
 #### Verify
 
-Verify takes in a) inconverted carrier indices and b) Treeline's compressed output and checks that the resulting compression is indeed a faithful, lossless representation. The resulting directory has no output excluding profiling and a log either detailing successful verification or the first compressed variant that deviates from input. This can be checked by running Treeline, artificially editting Treeline's input at a known location, and determining that verification correctly identifies the altered location. 
+Verify takes in a) inconverted carrier indices and b) Treeline's compressed output, checking that the resulting compression is indeed a faithful, lossless representation. The resulting directory has no output excluding profiling files and a log either detailing successful verification or the first compressed variant carrier set that deviates from input. This can be checked by first running Treeline, second artificially editting Treeline's input at a known location, and third determining that verification correctly identifies this altered location. 
 
