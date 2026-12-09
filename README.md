@@ -42,7 +42,7 @@ bash Treeline/process/compile-commands.txt
 
 ## Additional functionality and scripts
 
-The above commands are the minimal needed to compress a dataset, but we provide additional functionality that allows for verifying compression or obtaining intermediates. This has been summarized in a flowchart below; each box below the sample data represents an intermediate or output directory with Treeline. This flowchart includes the respective operations/commands to move from one intermediate to the next, and the two sample commands above are present on the right side. We detail all operations below.
+The above commands are the minimal needed to compress a dataset, but we provide additional functionality that allows for verifying compression or obtaining intermediates. This has been summarized in a flowchart below; each box below the sample data represents an intermediate or output directory with Treeline. All intermediate or output directories include memory profiling and real-time progress logging by default. This flowchart includes the respective operations/commands to move from one intermediate to the next, and the two sample commands above are present on the right side. We detail all operations below; additional options and hyperparameters for each can be viewed with the -h flag on the associated Python script. 
 
 <img width="977" height="998" alt="image" src="https://github.com/user-attachments/assets/ca840826-2a5e-4be5-9f46-0afd671df5cb" />
 
@@ -56,15 +56,19 @@ Encode performs the core Treeline compression algorithm.
 
 #### Incodevert
 
-During development, our initial intention of dividing "Inconvert" and "Encode" into two steps was the following: if compression (encode) requires extensive memory resources, we should minimize the runtime spent in this step by pre-processing all input (inconvert) first. This preprocessing requires virtually no memory, so, while dividing these two steps accrues runtime overhead by writing and re-reading carrier indices, the runtime spent in preprocessing may require a much lower compute cost to the point that it outweighs this overhead.
+During development, our initial intention of dividing "Inconvert" and "Encode" into two steps was the following: if compression (encode) requires extensive memory resources, we should minimize the runtime spent in this step by pre-processing all input (inconvert) first. This preprocessing requires virtually no memory, so, while dividing these two steps accrues additional runtime overhead by writing and re-reading carrier indices, the runtime spent in preprocessing may require a much lower compute cost to the point that it outweighs this overhead.
 
 However, upon benchmarking the Treeline algorithm, we found that its memory usage is sufficiently low on real biobank-scale datasets to the point that there is no practical cheaper compute tier for preprocessing, anyways. Therefore, we provide "incodevert," which optionally skips this intermediate carrier-only representation and its associated runtime overhead. We recommend this for most users unless compressing a dataset with roughly an order of magnitude more haplotypes than that of All of Us v9, at which point the initial intention of separating "Inconvert" and "Encode" may become relevant.
 
 #### Reduce
 
-
+Reduce is an optional operation that takes Treeline output and removes nodes with low in/out degree from its underlying graph representation. This maintains an accurate representation and can speed up downstream matrix multiplication.
 
 #### Outconvert
 
+Outconvert takes in Treeline binary ouput and converts it to a single .h5 file. This script is relatively trivial; while all other operations rely on C++20 executables, outconvert is directly implemented in Python alone via h5py and effectively pipes binaries to .h5s. 
+
 #### Verify
+
+Verify takes in a) inconverted carrier indices and b) Treeline's compressed output and checks that the resulting compression is indeed a faithful, lossless representation.
 
