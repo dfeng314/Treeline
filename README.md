@@ -4,9 +4,9 @@ Losslessly compressing biobank-scale genetic variation datasets can greatly expe
 
 Treeline is a compression algorithm we designed in 2026 to compress biobank-scale genetic variation datasets with minimal memory requirements, enabling more efficient compression and downstream analyses for research groups. 
 
-This memory requirement is theoretically guranteed (O(n) on genetic variation datasets with n samples and m variants) and practically realized on real datasets, where Treeline compresses the August 2026-released All of Us v9 chromosome 1 (n = 1,071,324 haplotypes, m = 82,541,370 variants) .vcf.gz from 354.7 to 9.1 GB with a peak RAM usage of 0.48 GB/CPU. As a reference, playing the video game Among Us minimally requires 1 GB/CPU ("Among Us Compatibility Requirements", Innersloth 2022).
+This memory requirement is theoretically guranteed (O(n) on genetic variation datasets with n samples and m variants) and practically realized on real datasets, where Treeline compresses the August 2026-released All of Us v9 chromosome 1 (n = 1,071,324 haplotypes, m = 82,541,370 variants) .vcf.gz from 354.7 to 9.1 GB with a peak RAM usage of 0.48 GB/CPU. As a practical reference, playing the video game Among Us minimally requires 1 GB/CPU (Among Us Compatibility Requirements, Innersloth 2022).
 
-Treeline's compressed output maintains matrix-vector multiplication operability, similar to existing algorithms. As a result, users can perform downstream statistical analyses directly on Treeline's compressed representations without decompression.
+Treeline's compressed output maintains matrix-vector multiplication operability, similar to existing algorithms. As a result, users can perform downstream statistical analyses directly on Treeline's compressed .h5 representations without decompression using existing infrastructure detailed in (Highly efficient genotype compression leveraging genealogical relatedness, A Shen, X Wang, N Mancuso, L J O'Connor, 2026).
 
 Our full work, algorithmic details, and references are detailed in preprint. Our author list is Daniel W. Feng, Jae Young Baik, Amber Shen, and Luke O’Connor from the Department of Biomedical Informatics at Harvard Medical School.
 
@@ -20,10 +20,10 @@ The core Treeline algorithm is written in C++20; Treeline profiles its own Resid
 
 Enclosed within this repository is an example dataset from the [publically-accesible](https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV/.) 1000 Genomes Project Consortium. Specifically, we have enclosed a subset of the chromosome 1 .vcf.gz and corresponding .tbi index over genomic variants in chr1:199000000-chr1:200000000. This dataset is trivially small, but it is a subset of the actual data (chr1:190000000-chr1:200000000) used to determine optimal Treeline hyperparameters on 1000 Genomes dataset benchmarking.
 
-The commands below 
+The commands below:
 
 1. Clone Treeline,
-2. Compress this sample data into a Genotype Representation Graph (GRG) data structure (Enabling efficient analysis of biobank-scale data with genotype representation graphs, DeHaas D, Pan Z, Wei X, 2025) represented as binaries, and
+2. Compress this sample data into a Genotype Representation Graph (GRG) data structure (Enabling efficient analysis of biobank-scale data with genotype representation graphs, D DeHaas, Z Pan, X Wei, 2025) represented as binaries, and
 3. Convert these binaries into to a final .h5 file.
 
 Compression on this sample dataset should require roughly 10 to 20 seconds.
@@ -42,7 +42,7 @@ bash Treeline/process/compile-commands.txt
 
 ## Additional functionality and scripts
 
-The above commands are the minimal needed to compress a dataset, but we provide additional functionality that allows for verifying compression or obtaining intermediates. This has been summarized in a flowchart below; each box below the sample data represents an intermediate or output directory with Treeline. All intermediate or output directories include memory profiling and real-time progress logging by default. This flowchart includes the respective operations/commands to move from one intermediate to the next, and the two sample commands above are present on the right side. We detail all operations below; additional options and hyperparameters for each can be viewed with the -h flag on the associated Python script. 
+The above commands comprise the minimal set needed to compress a dataset, but we provide additional functionality that allows for verifying compression or obtaining intermediates. This has been summarized in a flowchart below; each box below the sample data represents an intermediate or output directory with Treeline. All intermediate or output directories include memory profiling and real-time progress logging by default. This flowchart includes the respective operations/commands to move from one intermediate to the next, and the two sample commands above are present on the right side. We detail all operations below; additional options and hyperparameters for each can be viewed with the -h flag on the associated Python script. 
 
 <img width="977" height="998" alt="image" src="https://github.com/user-attachments/assets/ca840826-2a5e-4be5-9f46-0afd671df5cb" />
 
