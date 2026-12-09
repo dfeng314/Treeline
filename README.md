@@ -58,7 +58,7 @@ Encode performs the core Treeline compression algorithm.
 
 During development, our initial intention of dividing "Inconvert" and "Encode" into two steps was the following: if compression (encode) requires extensive memory resources, we should minimize the runtime spent in this step by pre-processing all input (inconvert) first. This preprocessing requires virtually no memory, so, while dividing these two steps accrues additional runtime overhead by writing and re-reading carrier indices, the runtime spent in preprocessing may require a much lower compute cost to the point that it outweighs this overhead.
 
-However, upon benchmarking the Treeline algorithm, we found that its memory usage is sufficiently low on real biobank-scale datasets to the point that there is no practical cheaper compute tier for preprocessing, anyways. Therefore, we provide "incodevert," which optionally skips this intermediate carrier-only representation and its associated runtime overhead. We recommend this for most users unless compressing a dataset with roughly an order of magnitude more haplotypes than that of All of Us v9, at which point the initial intention of separating "Inconvert" and "Encode" may become relevant.
+However, upon benchmarking the Treeline algorithm, we found that its memory usage is sufficiently low on real biobank-scale datasets to the point that there is no practical cheaper compute tier for preprocessing, anyways. Therefore, we provide "incodevert," which optionally skips this intermediate carrier-only representation and its associated runtime overhead. We recommend this for most users unless compressing a dataset with roughly an order of magnitude more haplotypes than that of All of Us v9, at which point the initial intention of separating "inconvert" and "encode" may become relevant.
 
 #### Reduce
 
@@ -70,5 +70,5 @@ Outconvert takes in Treeline binary ouput and converts it to a single .h5 file. 
 
 #### Verify
 
-Verify takes in a) inconverted carrier indices and b) Treeline's compressed output and checks that the resulting compression is indeed a faithful, lossless representation.
+Verify takes in a) inconverted carrier indices and b) Treeline's compressed output and checks that the resulting compression is indeed a faithful, lossless representation. The resulting directory has no output excluding profiling and a log either detailing successful verification or the first compressed variant that deviates from input. This can be checked by running Treeline, artificially editting Treeline's input at a known location, and determining that verification correctly identifies the altered location. 
 
