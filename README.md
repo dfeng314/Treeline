@@ -8,7 +8,7 @@ This memory requirement is theoretically guranteed (O(n) on genetic variation da
 
 Treeline's compressed output maintains matrix-vector multiplication operability, similar to existing algorithms. As a result, users can perform downstream statistical analyses directly on Treeline's compressed .h5 representations without decompression using existing infrastructure detailed in (Highly efficient genotype compression leveraging genealogical relatedness, A Shen, X Wang, N Mancuso, L J O'Connor, 2026).
 
-Our full work, algorithmic details, and references are detailed in preprint. Our author list is Daniel W. Feng, Jae Young Baik, Amber Shen, and Luke O’Connor from the Department of Biomedical Informatics at Harvard Medical School.
+Our full work, algorithmic details, references, and acknowledgements are detailed in preprint. Our author list is Daniel W. Feng, Jae Young Baik, Amber Shen, and Luke O’Connor from the Department of Biomedical Informatics at Harvard Medical School.
 
 This README provides an overview of how to use Treeline, a reproducable example with real data, and software details. Contact danielfeng@g.harvard.edu for queries.
 
