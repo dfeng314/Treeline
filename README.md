@@ -4,7 +4,7 @@ Losslessly compressing biobank-scale genetic variation datasets can greatly expe
 
 Treeline is a biobank-scale dataset compression algorithm that we developed in 2026 with minimal memory requirements, enabling more efficient compression and downstream analyses for research groups. 
 
-This memory requirement is theoretically bounded (specifically O(n) on genetic variation datasets with n samples and m variants) and practically realized on modern datasets, where Treeline compresses the August 2026-released All of Us v9 chromosome 1 (n = 1,071,324 haplotypes, m = 82,541,370 variants) .vcf.gz from 354.7 to 9.1 GB with a peak RAM of 0.48 GB/CPU. This is generally lower than the baseline offerings of most modern compute providers and, for tangible reference, less than half of the RAM required to play Among Us (1 GB/CPU, Among Us Compatibility Requirements, Innersloth 2022).
+This memory requirement is theoretically bounded (specifically O(n) on genetic variation datasets with n samples and m variants) and practically realized on modern datasets, where Treeline compresses the August 2026-released All of Us v9 chromosome 1 (n = 1,071,324 haplotypes, m = 82,541,370 variants) .vcf.gz from 354.7 to 9.1 GB with a peak RAM of 0.48 GB/CPU. This is generally lower than the baseline offerings of most modern compute providers.
 
 Treeline's compressed output maintains matrix-vector multiplication operability, similar to existing algorithms. Users can perform downstream statistical analyses directly on Treeline's compressed .h5 representations without decompression using existing infrastructure detailed in (Highly efficient genotype compression leveraging genealogical relatedness, A Shen, X Wang, N Mancuso, LJ O'Connor, 2026).
 
