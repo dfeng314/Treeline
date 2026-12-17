@@ -14,11 +14,29 @@ This README provides an overview of how to use Treeline, a reproducable example 
 
 ## Dependencies
 
-The core Treeline compression algorithm is written in C++20; Treeline profiles its own Resident Set Size RAM usage over runtime with wrapper scripts written in Python 3 and bash. Treeline's dependencies are C++20, Python 3, bcftools, h5py, and numpy; we recommend installing these within a conda environment.
+Treeline uses Python 3, NumPy, h5py, bcftools, and HTSlib. Building from source requires a C++20 compiler. The bundled executables target Linux x86-64.
+
+### macOS on Apple Silicon
+
+Use an Apple Silicon (arm64) installation of Conda and the Xcode Command Line Tools (run `xcode-select --install` if needed). From a directory whose full path contains no spaces, run the following commands to build native executables and compress the bundled 1000 Genomes sample.
+
+```bash
+conda create -n treeline --override-channels -c conda-forge -c bioconda python=3.12 numpy h5py bcftools htslib
+conda activate treeline
+git clone https://github.com/dfeng314/Treeline.git
+(cd Treeline/process && bash compile-commands.txt)
+python Treeline/incodevert.py --in-vcf Treeline/sample-data/1KG-chr1-199-200M.vcf.gz --outdir encoded -k 1500 -alpha 10 -profileInterval 0
+python Treeline/outconvert.py --indir encoded --outdir outconverted -profileInterval 0
+python -c 'import h5py; f = h5py.File("outconverted/out-h5.h5", "r"); print(len(f["mappings"]), "mappings")'
+```
+
+The last command should print `23654 mappings`. Keep `-profileInterval 0` on both commands and on other Treeline scripts when running on macOS. The default memory profiler reads Linux's `/proc` filesystem.
 
 ## Sample data and minimal example of using Treeline
 
 Enclosed within this repository is an example dataset from the [publically-accesible](https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV/.) 1000 Genomes Project Consortium. Specifically, we have enclosed a subset of the chromosome 1 .vcf.gz and corresponding .tbi index over genomic variants in chr1:199000000-chr1:200000000. This dataset is trivially small, but it is a subset of the actual data (chr1:190000000-chr1:200000000) used to determine optimal Treeline hyperparameters on 1000 Genomes dataset benchmarking.
+
+### Linux x86-64
 
 The 3 commands below:
 
@@ -34,10 +52,10 @@ python Treeline/incodevert.py --in-vcf Treeline/sample-data/1KG-chr1-199-200M.vc
 python Treeline/outconvert.py --indir encoded --outdir outconverted
 ```
 
-Treeline's core algorithms have already been compiled into executables. If these executables are failing due to dependency issues, they can be recompiled within a conda environment after dependency resolution via the following command:
+Treeline's core algorithms have already been compiled into executables. If these executables are failing due to dependency issues, they can be recompiled within a conda environment with HTSlib installed. From the directory containing the clone, run:
 
 ```
-bash Treeline/process/compile-commands.txt
+(cd Treeline/process && bash compile-commands.txt)
 ```
 
 ## Additional functionality and scripts
