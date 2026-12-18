@@ -14,7 +14,7 @@ This README provides an overview of how to use Treeline, a reproducable example 
 
 ## Dependencies
 
-The core Treeline compression algorithm is written in C++20 for Linux; Treeline profiles its own Resident Set Size RAM usage over runtime with `/proc`-based wrapper scripts in Python 3 and bash. Treeline's dependencies are C++20, Python 3, bcftools, h5py, and numpy; we recommend installing these within a conda environment. Treeline executables can be recompiled and run on macOS via the `-profileInterval 0` flag on all Treeline commands, which bypasses profiling.
+The core Treeline compression algorithm is written in C++20 for Linux; Treeline profiles its own Resident Set Size RAM usage over runtime with `/proc`-based wrapper scripts in Python 3 and bash. Treeline's dependencies are C++20, Python 3, bcftools, h5py, and numpy; we recommend installing these within a conda environment. Treeline executables can be run on macOS after recompilation via the `-profileInterval 0` flag on all Treeline commands, which bypasses profiling.
 
 ## Sample data and minimal example of using Treeline
 
