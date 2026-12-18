@@ -27,7 +27,7 @@ The 4 commands below:
 3. Compress this sample data into a Genotype Representation Graph (GRG) data structure (Enabling efficient analysis of biobank-scale data with genotype representation graphs, D DeHaas, Z Pan, X Wei, 2025) represented as binaries, and
 4. Convert these binaries into to a final .h5 file.
 
-Compression on this sample dataset (final 2 commands) should require roughly 5 to 10 seconds.
+Compression on this sample dataset (final 2 commands) should require roughly 10 to 20 seconds.
 
 ```
 conda create -n tl --override-channels -c conda-forge -c bioconda python=3.12 numpy h5py bcftools htslib && conda activate tl
